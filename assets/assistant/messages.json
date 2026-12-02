@@ -1,0 +1,581 @@
+{
+  "settings": {
+    "interval_minutes": 5,
+    "voice_enabled": true,
+    "volume": 70,
+    "idle_minutes": 10,
+    "summary_hour": 16,
+    "min_gap_minutes": 2,
+    "context_cooldown_minutes": 15,
+    "defaults_version": 3
+  },
+  "entries": [
+    {
+      "id": "143896f7",
+      "kind": "tip",
+      "text": "Ctrl+Shift+P otwiera paletę poleceń — wpisz kilka liter i przejdziesz gdziekolwiek w programie.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "d105e67d",
+      "kind": "tip",
+      "text": "Usunąłeś coś przez pomyłkę? Ctrl+Alt+Z cofa ostatnie usunięcie.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "34878ba1",
+      "kind": "tip",
+      "text": "Ctrl+Enter zatwierdza każde okno — nie musisz sięgać po mysz.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "d689c241",
+      "kind": "tip",
+      "text": "Prawy przycisk myszy na fakturze pozwala od razu przejść do klienta albo do należności.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "d29f7233",
+      "kind": "tip",
+      "text": "Ctrl+Shift+E zapisuje widok, który właśnie oglądasz, do pliku CSV.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "999eb656",
+      "kind": "tip",
+      "text": "Szerokości kolumn i sortowanie tabel zapamiętują się same — ustaw raz i masz spokój.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "36b6c7a7",
+      "kind": "tip",
+      "text": "Produkcja zbiorcza (Ctrl+Alt+P) pozwala zrobić kilka produktów z kilku materiałów w jednym zleceniu.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "22e36389",
+      "kind": "tip",
+      "text": "Kalkulator odzysku miedzi znajdziesz pod Ctrl+Shift+M.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "7002a077",
+      "kind": "tip",
+      "text": "Przed zatwierdzeniem spisu z natury zobaczysz podsumowanie różnic — nic nie zmieni się bez Twojej zgody.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "4c825a09",
+      "kind": "fun",
+      "text": "Porządek w magazynie to połowa zysku. Druga połowa to faktury zapłacone w terminie. 😉",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "49b8ea49",
+      "kind": "fun",
+      "text": "Jak idzie dzień? Pamiętaj, żeby co jakiś czas wstać od biurka i się przeciągnąć. 🧘",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "0c0854e9",
+      "kind": "fun",
+      "text": "Dobra kawa poprawia każdy raport. ☕",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "560f2671",
+      "kind": "fun",
+      "text": "Jestem tu, gdybyś potrzebował podpowiedzi — wystarczy kliknąć mnie myszką.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "9edb7f9e",
+      "kind": "fun",
+      "text": "Mały krok dziś, mniej bałaganu jutro. Dasz radę! 💪",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "e7593ba4",
+      "kind": "event:greeting_morning",
+      "text": "Dzień dobry! Miłego dnia w PIESEŁ 🌞",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "36d1b30f",
+      "kind": "event:greeting_day",
+      "text": "Cześć! Gdybyś czegoś szukał, kliknij mnie.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "3855f114",
+      "kind": "event:greeting_evening",
+      "text": "Dobry wieczór! Pamiętaj o kopii zapasowej 💾",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "464c4629",
+      "kind": "event:sale",
+      "text": "Sprzedaż zapisana! 🎉\nSprawdź później, czy klient zapłacił w terminie.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "de69e9a9",
+      "kind": "event:production",
+      "text": "Produkcja zakończona — stany w magazynie uzupełnione. ✔",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "9ba58032",
+      "kind": "event:backup",
+      "text": "Dawno nie robiłeś kopii zapasowej danych. 💾\nZrobić ją teraz?",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "017ae8de",
+      "kind": "tab:💰 Sprzedaż",
+      "text": "Chipy nad listą filtrują jednym kliknięciem, a prawy przycisk na fakturze pozwala „przejść do klienta”.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "0ac6d4fb",
+      "kind": "tab:📦 Magazyn",
+      "text": "Filtr „Do uzupełnienia” pokazuje braki. Ctrl+Shift+E zapisuje bieżący widok do CSV.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "66a7477c",
+      "kind": "tab:Sprzedaz",
+      "text": "Chipy nad listą filtrują jednym kliknięciem, a prawy przycisk na fakturze pozwala „przejść do klienta”.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "8bfdba9d",
+      "kind": "tab:Magazyn",
+      "text": "Filtr „Do uzupełnienia” pokazuje braki. Ctrl+Shift+E zapisuje bieżący widok do CSV.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "dc0176ee",
+      "kind": "tab:Magazyny",
+      "text": "Zakładki u góry przełączają magazyny. MM przesuwa towar między nimi, RW go rozchoduje.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "7ea71bb5",
+      "kind": "tab:Dokumenty magazynowe",
+      "text": "WZ powstaje sam z faktury, a MM i RW wystawisz przyciskami u góry. „Drukuj…” robi wydruk.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "a5debdf5",
+      "kind": "tab:Inwentaryzacja",
+      "text": "Przed zatwierdzeniem spisu zobaczysz podsumowanie: nadwyżki, niedobory i największe różnice.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "665eebb1",
+      "kind": "tab:Receptury",
+      "text": "Składnikiem receptury może być półprodukt — zlecenie samo rozpisze produkcję niższego poziomu.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "55b054e5",
+      "kind": "tab:Historia produkcji",
+      "text": "Ctrl+Alt+P otwiera produkcję zbiorczą: kilka produktów z kilku materiałów naraz.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "74373bb3",
+      "kind": "tab:Naleznosci",
+      "text": "„Dodaj wpłatę” rozlicza fakturę, a w oknach Ctrl+Enter zatwierdza bez sięgania po mysz.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "e9047d2c",
+      "kind": "tab:Klienci",
+      "text": "Prawy przycisk w tabeli otwiera „Przejdź do…”, a Ctrl+Shift+P — paletę poleceń z wyszukiwaniem wszystkiego.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "929e7166",
+      "kind": "tip",
+      "text": "Kliknij mnie i wybierz „Zapytaj pieseła…” — to szybkie wyszukiwanie klientów, faktur i pozycji.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "872d47ab",
+      "kind": "tip",
+      "text": "W menu pod moim kliknięciem jest „Wygląd”: możesz wgrać własne postacie jako presety.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "0f3db410",
+      "kind": "tip",
+      "text": "Chcesz, żebym milczał? Kliknij mnie i wybierz „Wycisz na godzinę” albo do końca dnia.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "96ceeb45",
+      "kind": "tip",
+      "text": "Moje teksty i głosy możesz zmienić w „Edytuj teksty i głosy…” — dopisz własne wskazówki dla zespołu.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "e266dafd",
+      "kind": "tip",
+      "text": "W „Co dziś do zrobienia” kliknięcie pozycji otwiera od razu listę z właściwym filtrem.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "d499519a",
+      "kind": "tip",
+      "text": "W sprzedaży i magazynie sortujesz tabelę kliknięciem w nagłówek kolumny, a program to zapamięta.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "354433c1",
+      "kind": "tip",
+      "text": "Ctrl+Shift+E zapisuje to, co masz na ekranie, do CSV — razem z aktualnym filtrem.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "633257f9",
+      "kind": "tip",
+      "text": "Pamiętaj: w tym programie Ctrl+Z to „Nowy zakup”, a cofanie usunięcia to Ctrl+Alt+Z.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "4c9c6bac",
+      "kind": "fun",
+      "text": "Księgowość podwójną opisał w 1494 r. włoski mnich Luca Pacioli. Jego zasady działają do dziś. 📚",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "ec2ba42d",
+      "kind": "fun",
+      "text": "FIFO — „pierwsze weszło, pierwsze wyszło”. Tak właśnie wyceniam zużycie materiałów z najstarszych partii.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "95a33255",
+      "kind": "fun",
+      "text": "Miedź można przetapiać wielokrotnie bez utraty właściwości. Odzysk to czysty zysk. ♻",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "c936b1e2",
+      "kind": "fun",
+      "text": "Marża 20% od ceny sprzedaży to narzut 25% od kosztu — warto nie mylić tych dwóch liczb.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "63f1f0ea",
+      "kind": "fun",
+      "text": "Zasada 80/20: zwykle około 20% produktów daje 80% zysku. Sprawdź w Rentowności, które to u Ciebie. 📈",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "7b8e169d",
+      "kind": "fun",
+      "text": "Ostatnia cyfra NIP-u to cyfra kontrolna — dlatego program wychwytuje literówki w numerach.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "8bb7e2c3",
+      "kind": "fun",
+      "text": "Ostatnia cyfra kodu EAN-13 też jest kontrolna. Czytnik od razu widzi, że kod jest błędny.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "748b81ab",
+      "kind": "fun",
+      "text": "W Polsce VAT działa od 1993 roku. Wcześniej był podatek obrotowy.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "c69a46ac",
+      "kind": "fun",
+      "text": "Słowo „bank” pochodzi od włoskiego „banco” — ławy, przy której dawni bankierzy liczyli pieniądze. 🏦",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "bb441e38",
+      "kind": "fun",
+      "text": "Reguła 20-20-20: co 20 minut spójrz na coś oddalonego o 6 m przez 20 sekund. Oczy będą wdzięczne. 👀",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "4131cf8c",
+      "kind": "fun",
+      "text": "W 1947 roku w komputerze Harvard Mark II znaleziono ćmę — to stąd popularna anegdota o pierwszym „bugu”. 🐛",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "62d3449e",
+      "kind": "fun",
+      "text": "Psi nos ma nawet do 300 milionów receptorów węchowych, a ludzki około 6 milionów. Ja i tak wolę liczby. 🐶",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "258ee080",
+      "kind": "fun",
+      "text": "Pieseł nie prosi o podwyżkę. Pieseł prosi o chrupka. 🦴",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "09210eb1",
+      "kind": "fun",
+      "text": "Wuf! Zapasy bezpieczeństwa są jak chrupki: lepiej mieć o jedno pudełko za dużo niż za mało.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "0c42e1a8",
+      "kind": "fun",
+      "text": "Spis z natury najlepiej robić wtedy, gdy nic się nie rusza — mniej korekt, więcej spokoju.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "33fb3e36",
+      "kind": "tab:Zakupy",
+      "text": "Skrót Ctrl+Z dodaje nowy zakup — tak, w tym programie to nie „cofnij”. Cofanie usunięcia to Ctrl+Alt+Z.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "1c2054e7",
+      "kind": "tab:Zamowienia",
+      "text": "Zamówienie klienta przechodzi przyciskami: „Potwierdź”, potem „Realizuj → faktura…”. Pomyłkę cofnie „Przywróć”.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "bfd14b23",
+      "kind": "tab:Zamowienia dostawcom",
+      "text": "Gdy towar dotrze, kliknij „Przyjmij dostawę…” przy zamówieniu — nie wpisuj go drugi raz ręcznie.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "15e59883",
+      "kind": "tab:Korekty",
+      "text": "Tu wystawisz korektę do istniejącej faktury, np. przy zwrocie towaru albo obniżce ceny.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "a39e0051",
+      "kind": "tab:Zobowiazania",
+      "text": "To faktury, które Ty masz zapłacić. Gdy miną terminy, trafią do „Co dziś do zrobienia”.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "f13b9ba6",
+      "kind": "tab:Rentownosc",
+      "text": "Sprawdź, co naprawdę zarabia, a co tylko się kręci. Pole „Szukaj…” zawęża listę do jednego produktu.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "38c00782",
+      "kind": "tab:Cennik",
+      "text": "Cennik zbiera ceny produktów. Szukaj po produkcie albo kliencie, żeby szybko sprawdzić, ile komu policzyłeś.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "71d4dc5f",
+      "kind": "tab:Logistyka",
+      "text": "Drobne materiały eksploatacyjne (BHP, opakowania) grupuj w kategorie, a „Eksport do CSV…” wyśle listę do zamówienia.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "dfd8dae8",
+      "kind": "tab:Przyjecia zewnetrzne",
+      "text": "Przyjęcia PZ numerują się same (PZ/rok/numer). Znajdziesz je po numerze albo nazwie dostawcy.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "23a98a55",
+      "kind": "tab:Ksiazka adresowa",
+      "text": "Książka adresowa pozwala od razu napisać e-mail albo skopiować telefon. Szukaj po imieniu, firmie lub numerze.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "ea319c8d",
+      "kind": "tab:Flota",
+      "text": "Wpisuj przeglądy i wymiany oleju, a ja przypomnę, gdy któryś pojazd będzie ich potrzebował.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "301996f9",
+      "kind": "tab:Dashboard",
+      "text": "To Twój pulpit. W „Co dziś do zrobienia” kliknięcie pozycji otwiera listę już z odpowiednim filtrem.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "32e54c7e",
+      "kind": "tab:Questy",
+      "text": "Sprzedaż i produkcja popychają Twoje zadania do przodu. Zajrzyj, co jest jeszcze do odhaczenia.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "ab5ca1a4",
+      "kind": "tab:Treasury",
+      "text": "Podsumowanie finansów firmy w jednym miejscu — zajrzyj tu przed ważną decyzją o zakupach.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "cfbe4175",
+      "kind": "tab:Portfel osobisty",
+      "text": "Podsumowanie portfela w jednym miejscu. Jeśli czegoś brakuje, odśwież widok i zajrzyj tu ponownie.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "b2d4be16",
+      "kind": "event:welcome_back",
+      "text": "Witaj z powrotem! 🐶 Tęskniłem. Gdybyś potrzebował listy spraw, kliknij tutaj.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "473257cf",
+      "kind": "event:summary",
+      "text": "Podsumowanie dnia: sprzedaży {sales}, produkcji {production}.\nNa liście do zrobienia: {todo}. Pamiętaj o kopii zapasowej 💾",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "d028e75e",
+      "kind": "event:milestone",
+      "text": "To już {n}. {what} dzisiaj! 🔥 Tak trzymać!",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "faf4afb7",
+      "kind": "tip",
+      "text": "Ctrl+Alt+F włącza tryb skupienia — wtedy milczę, aż go wyłączysz.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "349e6bfa",
+      "kind": "tip",
+      "text": "Gdy długo nic nie robisz, zasypiam. Ruch myszką mnie budzi. 💤",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "06d6aa37",
+      "kind": "tab:Ogloszenia",
+      "text": "Zaznacz pozycje i kliknij „Generuj ogłoszenia” — dostaniesz tytuł, opis, cenę i sugerowaną paczkę. W „Gdzie wystawione…” odhaczysz serwisy.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "f34f3304",
+      "kind": "tab:Oferty",
+      "text": "Wybierz klienta i produkty — ceny wezmę z cennika. „Drukuj / PDF…” da gotową ofertę, a „Zamień na zamówienie” zrobi z niej zamówienie klienta.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "bd37a115",
+      "kind": "tab:Kalendarz",
+      "text": "Kropki pod dniami to terminy: płatności, zamówienia i oferty liczą się same, a OC, przeglądy czy urlopy dodasz przyciskiem „Dodaj wydarzenie” (także cyklicznie).",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "5c1eb63b",
+      "kind": "tab:Prognoza",
+      "text": "Zobacz, na ile dni starczy każdej pozycji. „Zaznacz pilne” i „Zamów zaznaczone…” tworzą zamówienia u dostawców z sugerowaną ilością.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "ebb32869",
+      "kind": "tab:Wycena",
+      "text": "Wybierz produkt, wpisz stawkę robocizny i czas pracy — zobaczysz koszt oraz cenę minimalną i docelową (też po prowizji Allegro/OLX).",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "a77347c1",
+      "kind": "tab:Etykiety",
+      "text": "Ustaw w kolumnie „Etykiet” ilość naklejek, wybierz układ (arkusz A4 lub rolka) i kliknij „Podgląd i druk…”. Kod kreskowy czyta każdy skaner.",
+      "audio": "",
+      "enabled": true
+    },
+    {
+      "id": "d0f396da",
+      "kind": "tab:Zdrowie",
+      "text": "Kontrole spójności danych: ujemne stany, nadpłaty, duplikaty, brakujące ceny. Dwukrotne kliknięcie otwiera moduł, w którym to poprawisz.",
+      "audio": "",
+      "enabled": true
+    }
+  ]
+}

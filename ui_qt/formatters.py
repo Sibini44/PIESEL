@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+"""Jeden modul formatowania liczb uzywany wsedzie w aplikacji.
+
+Zamiast rozsypanych f"{value:.2f} zl" / f"{value:.3f}" / "500,00 zl"
+uzywamy zawsze tych samych funkcji.
+"""
+
+
+def fmt_currency(value: float) -> str:
+    """Kwota pieniezna: '1 234,56 zł' (spacja jako sep. tysiecy, przecinek dziesiętny)."""
+    return f"{value:,.2f} zł".replace(",", " ").replace(".", ",").replace(" ", "\u202f")
+
+
+def fmt_qty(value: float, decimals: int = 3) -> str:
+    """Ilosc magazynowa: '1 234,500 szt.'  (bez jednostki)."""
+    s = f"{value:,.{decimals}f}"
+    return s.replace(",", "\u202f").replace(".", ",")
+
+
+def fmt_pct(value: float) -> str:
+    """Procent: '12,3%'."""
+    return f"{value:.1f}%".replace(".", ",")
+
+
+def trend_text(current: float, previous: float) -> tuple[str, str]:
+    """Zwraca (tekst_trendu, kolor_hex).
+    Przyklad: ('▲ 12,3%', '#16a34a') lub ('▼ 5,1%', '#dc2626')."""
+    if previous == 0:
+        return "", ""
+    pct = (current - previous) / abs(previous) * 100
+    if pct > 0.5:
+        return f"\u25b2 {fmt_pct(pct)}", "#16a34a"
+    if pct < -0.5:
+        return f"\u25bc {fmt_pct(abs(pct))}", "#ef4444"
+    return "\u2192 0%", "#6b7280"
+
+
+def fmt_currency_signed(value: float) -> str:
+    """Kwota ze znakiem: '+1 234,56 zł' / '\u22121 234,56 zł' / '0,00 zł'."""
+    text = fmt_currency(abs(value))
+    if value > 0:
+        return "+" + text
+    if value < 0:
+        return "\u2212" + text
+    return text
+
+
+def fmt_pct_signed(value: float) -> str:
+    """Procent ze znakiem: '+12,3%' / '\u22125,1%'."""
+    text = fmt_pct(abs(value))
+    if value > 0:
+        return "+" + text
+    if value < 0:
+        return "\u2212" + text
+    return text

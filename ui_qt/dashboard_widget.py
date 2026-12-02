@@ -1,0 +1,474 @@
+from __future__ import annotations
+
+from datetime import date
+
+from PySide6.QtCharts import (
+    QBarCategoryAxis,
+    QBarSeries,
+    QBarSet,
+    QChart,
+    QChartView,
+    QLineSeries,
+    QValueAxis,
+)
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from mini_erp.database import connect
+from mini_erp.finance_summary_service import AGING_LABELS, FinanceSummaryService, month_keys
+from mini_erp.suggestion_service import Suggestion, SuggestionService
+
+from .formatters import fmt_currency, fmt_pct
+
+SUGGESTION_COLUMNS = 3
+
+
+def _last_n_months(n: int = 6) -> list[str]:
+    """Zwraca listę n ostatnich miesięcy jako 'YYYY-MM'."""
+    return month_keys(n)
+
+
+def _fetch_monthly(query: str, months: list[str]) -> list[float]:
+    with connect() as conn:
+        raw = {
+            row[0]: float(row[1])
+            for row in conn.execute(query).fetchall()
+        }
+    return [raw.get(m, 0.0) for m in months]
+
+
+def _money(value: float) -> str:
+    return fmt_currency(value)
+
+
+class _KpiCard(QFrame):
+    def __init__(self, title: str, color: str, parent=None) -> None:
+        super().__init__(parent)
+        self.set_color(color)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setMinimumHeight(84)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 12, 16, 12)
+        self._title = QLabel(title)
+        self._title.setStyleSheet("color:rgba(255,255,255,210);font-size:12px;font-weight:600;background:transparent;")
+        self._value = QLabel("—")
+        self._value.setStyleSheet("color:#fff;font-size:24px;font-weight:700;background:transparent;")
+        lay.addWidget(self._title)
+        lay.addWidget(self._value)
+
+    def set_color(self, color: str) -> None:
+        self.setStyleSheet(f"QFrame{{background:{color};border-radius:10px;}}")
+
+    def set_value(self, text: str) -> None:
+        self._value.setText(text)
+
+
+class DashboardWidget(QWidget):
+    """Dashboard: kafelki KPI (wynik roku + finanse: należności, zobowiązania, marża FIFO),
+    rzeczy wymagające uwagi oraz wykresy za ostatnie 6 miesięcy: sprzedaż, zakupy, przepływ
+    pieniędzy, marża, wiekowanie należności, najlepsi klienci i wynik. Całość jest przewijana."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        from ui_qt.theme import BUILT_IN_THEMES
+        self._theme = BUILT_IN_THEMES[0]
+        self._build_ui()
+        self.refresh()
+
+    def _build_ui(self) -> None:
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 8, 0); bar.addStretch(1)
+        self._btn_customize = QPushButton("⚙  Dostosuj Pulpit")
+        self._btn_customize.setToolTip("Ukryj sekcje albo zmień ich kolejność")
+        self._btn_customize.clicked.connect(self._customize)
+        bar.addWidget(self._btn_customize)
+        outer.addLayout(bar)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea{background:transparent;border:none;}")
+        scroll.viewport().setObjectName("dashViewport")
+        scroll.viewport().setStyleSheet("#dashViewport{background:transparent;}")
+        inner = QWidget()
+        inner.setObjectName("dashInner")
+        inner.setStyleSheet("#dashInner{background:transparent;}")
+        scroll.setWidget(inner)
+        outer.addWidget(scroll)
+
+        root = QVBoxLayout(inner)
+        root.setContentsMargins(0, 0, 8, 0)
+        root.setSpacing(16)
+        self._root = root
+        self._sections: dict[str, QWidget] = {}
+        self._section_titles: dict[str, str] = {}
+
+        def section(key: str, title: str, content) -> None:
+            """Kazda sekcja to osobny widget, wiec mozna ja ukryc albo przestawic (dashboard_layout.py)."""
+            box = QWidget(); box.setObjectName("dashSection"); box.setStyleSheet("#dashSection{background:transparent;}")
+            lay = QVBoxLayout(box); lay.setContentsMargins(0, 0, 0, 0); lay.setSpacing(16)
+            lay.addLayout(content)
+            self._sections[key] = box; self._section_titles[key] = title
+
+        # 4 kafelki KPI (rok biezacy)
+        kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(12)
+        specs = [
+            ("Przychód (rok)", "#4f46e5"),
+            ("Koszty (rok)", "#db2777"),
+            ("Wynik (rok)", "#16a34a"),
+            ("Wartość magazynu (FIFO)", "#0891b2"),
+        ]
+        self._kpi: list[_KpiCard] = []
+        for title, color in specs:
+            card = _KpiCard(title, color)
+            self._kpi.append(card)
+            kpi_row.addWidget(card)
+        section("kpi", "Wyniki roku (przychód, koszty, wynik, magazyn)", kpi_row)
+
+        # Finanse: naleznosci, zobowiazania, marza FIFO
+        fin_row = QHBoxLayout()
+        fin_row.setSpacing(12)
+        fin_specs = [
+            ("Należności (do zapłaty)", "#2563eb"),
+            ("Po terminie (należności)", "#16a34a"),
+            ("Zobowiązania", "#d97706"),
+            ("Marża FIFO (rok)", "#7c3aed"),
+        ]
+        self._fin: list[_KpiCard] = []
+        for title, color in fin_specs:
+            card = _KpiCard(title, color)
+            self._fin.append(card)
+            fin_row.addWidget(card)
+        self._fin_note = QLabel("")
+        self._fin_note.setObjectName("subtitle")
+        self._fin_note.setWordWrap(True)
+        self._fin_note.hide()
+        fin_box = QVBoxLayout(); fin_box.setSpacing(16); fin_box.addLayout(fin_row); fin_box.addWidget(self._fin_note)
+        section("fin", "Finanse (należności, zobowiązania, marża)", fin_box)
+
+        # Wymaga uwagi (ukryte, gdy nie ma nic do pokazania)
+        self._attention_title = QLabel("Wymaga uwagi")
+        self._attention_title.setStyleSheet("font-size:14px;font-weight:700;")
+        self._attention_title.hide()
+
+        self._suggestions_scroll = QWidget()
+        self._suggestions_layout = QVBoxLayout(self._suggestions_scroll)
+        self._suggestions_layout.setSpacing(4)
+        self._suggestions_layout.setContentsMargins(0, 0, 0, 0)
+        att_box = QVBoxLayout(); att_box.setSpacing(16); att_box.addWidget(self._attention_title); att_box.addWidget(self._suggestions_scroll)
+        section("attention", "Wymaga uwagi (podpowiedzi)", att_box)
+
+        # Wykresy: sprzedaz i zakupy obok siebie, wynik miesieczny pod spodem
+        charts_row = QHBoxLayout()
+        charts_row.setSpacing(12)
+        self._chart_revenue = self._make_bar_chart("Sprzedaż miesięcznie (6 mies.)")
+        self._chart_purchases = self._make_bar_chart("Zakupy miesięcznie (6 mies.)")
+        charts_row.addWidget(self._chart_revenue)
+        charts_row.addWidget(self._chart_purchases)
+        section("charts_sales", "Wykresy: sprzedaż i zakupy", charts_row)
+
+        money_row = QHBoxLayout()
+        money_row.setSpacing(12)
+        self._chart_cash = self._make_bar_chart("Przepływ pieniędzy: wpłaty i płatności (6 mies.)", legend=True)
+        self._chart_margin = self._make_bar_chart("Marża wg FIFO miesięcznie (6 mies.)")
+        money_row.addWidget(self._chart_cash)
+        money_row.addWidget(self._chart_margin)
+        section("charts_money", "Wykresy: przepływ pieniędzy i marża", money_row)
+
+        debt_row = QHBoxLayout()
+        debt_row.setSpacing(12)
+        self._chart_aging = self._make_bar_chart("Wiekowanie należności (dni po terminie)")
+        self._chart_clients = self._make_bar_chart("Najwięksi klienci (przychód, rok)")
+        debt_row.addWidget(self._chart_aging)
+        debt_row.addWidget(self._chart_clients)
+        section("charts_debt", "Wykresy: wiekowanie należności i najwięksi klienci", debt_row)
+
+        self._chart_pnl = self._make_line_chart("Wynik miesięczny (6 mies.)")
+        pnl_box = QVBoxLayout(); pnl_box.addWidget(self._chart_pnl)
+        section("pnl", "Wykres: wynik miesięczny", pnl_box)
+        self._apply_layout()
+
+    # ------------------------------------------------------------------
+    # Uklad: widocznosc i kolejnosc sekcji
+    # ------------------------------------------------------------------
+
+    def _apply_layout(self) -> None:
+        from . import dashboard_layout
+        order, hidden = dashboard_layout.load(list(self._sections))
+        for box in self._sections.values():
+            self._root.removeWidget(box)
+        for key in order:
+            self._root.addWidget(self._sections[key])
+            self._sections[key].setVisible(key not in hidden)
+
+    def _customize(self) -> None:
+        from . import dashboard_layout
+        order, hidden = dashboard_layout.load(list(self._sections))
+        dlg = dashboard_layout.DashboardLayoutDialog(self._section_titles, order, hidden, self)
+        if dlg.exec():
+            dashboard_layout.save(*dlg.result_layout())
+            self._apply_layout()
+
+    # ------------------------------------------------------------------
+    # Fabryki wykresow
+    # ------------------------------------------------------------------
+
+    def _make_bar_chart(self, title: str, legend: bool = False) -> QChartView:
+        chart = QChart()
+        chart.setTitle(title)
+        chart.setAnimationOptions(QChart.SeriesAnimations)
+        chart.legend().setVisible(legend)
+        view = QChartView(chart)
+        view.setRenderHint(QPainter.Antialiasing)
+        view.setMinimumHeight(240)
+        return view
+
+    def _make_line_chart(self, title: str) -> QChartView:
+        chart = QChart()
+        chart.setTitle(title)
+        chart.setAnimationOptions(QChart.SeriesAnimations)
+        chart.legend().setVisible(True)
+        view = QChartView(chart)
+        view.setRenderHint(QPainter.Antialiasing)
+        view.setMinimumHeight(220)
+        return view
+
+    # ------------------------------------------------------------------
+    # Motyw
+    # ------------------------------------------------------------------
+
+    def apply_theme(self, theme) -> None:
+        self._theme = theme
+        self.refresh()
+
+    def _apply_theme_to_chart(self, chart: QChart) -> None:
+        t = self._theme
+        chart.setBackgroundBrush(QBrush(QColor(t.panel_background)))
+        chart.setTitleBrush(QBrush(QColor(t.text)))
+        chart.setPlotAreaBackgroundBrush(QBrush(QColor(t.panel_background)))
+        chart.setPlotAreaBackgroundVisible(True)
+        chart.legend().setLabelColor(QColor(t.text))
+        border_color = QColor(t.border)
+        text_color = QColor(t.text)
+        for axis in chart.axes():
+            axis.setLabelsBrush(QBrush(text_color))
+            axis.setTitleBrush(QBrush(text_color))
+            axis.setLinePen(QPen(border_color))
+            axis.setGridLinePen(QPen(border_color, 1))
+
+    # ------------------------------------------------------------------
+    # Dane
+    # ------------------------------------------------------------------
+
+    def refresh(self) -> None:
+        self._refresh_kpi()
+        months = _last_n_months(6)
+        labels = [m[5:] for m in months]  # tylko MM
+
+        rev_data = _fetch_monthly(
+            "SELECT strftime('%Y-%m',created_at) AS m, SUM(total) FROM sales_net GROUP BY m", months
+        )
+        pur_data = _fetch_monthly(
+            "SELECT strftime('%Y-%m',created_at) AS m, SUM(total) FROM purchases GROUP BY m", months
+        )
+        pnl_data = [r - p for r, p in zip(rev_data, pur_data)]
+
+        self._fill_bar(self._chart_revenue.chart(), labels, rev_data, "#4f46e5", "Sprzedaż")
+        self._fill_bar(self._chart_purchases.chart(), labels, pur_data, "#db2777", "Zakupy")
+        self._fill_pnl(self._chart_pnl.chart(), labels, rev_data, pur_data, pnl_data)
+
+        self._refresh_finance(months, labels)
+
+        for view in (self._chart_revenue, self._chart_purchases, self._chart_pnl, self._chart_cash,
+                     self._chart_margin, self._chart_aging, self._chart_clients):
+            self._apply_theme_to_chart(view.chart())
+        self._refresh_suggestions()
+
+    def _refresh_kpi(self) -> None:
+        year = date.today().year
+        y0 = f"{year}-01-01"
+        y1 = f"{year}-12-31 23:59:59"
+        with connect() as conn:
+            rev = conn.execute(
+                "SELECT COALESCE(SUM(total),0) FROM sales_net WHERE created_at BETWEEN ? AND ?",
+                (y0, y1)).fetchone()[0]
+            pur = conn.execute(
+                "SELECT COALESCE(SUM(total),0) FROM purchases WHERE created_at BETWEEN ? AND ?",
+                (y0, y1)).fetchone()[0]
+
+        profit = float(rev) - float(pur)
+        self._kpi[0].set_value(_money(float(rev)))
+        self._kpi[1].set_value(_money(float(pur)))
+        self._kpi[2].set_value(_money(profit))
+        self._kpi[2].set_color("#16a34a" if profit >= 0 else "#dc2626")
+
+    def _refresh_finance(self, months: list[str], labels: list[str]) -> None:
+        service = FinanceSummaryService()
+        today = date.today()
+        ov = service.overview(today)
+        sales_costs = service.sale_costs()
+
+        self._kpi[3].set_value(_money(ov.stock_value_fifo))
+        self._fin[0].set_value(_money(ov.receivable_total))
+        self._fin[1].set_value(_money(ov.receivable_overdue))
+        self._fin[1].set_color("#dc2626" if ov.receivable_overdue > 0 else "#16a34a")
+        self._fin[2].set_value(_money(ov.payable_total))
+        self._fin[2].set_color("#dc2626" if ov.payable_overdue > 0 else "#d97706")
+        pct = f"  ({fmt_pct(ov.margin_year_pct)})" if ov.margin_year_pct is not None else ""
+        self._fin[3].set_value(_money(ov.margin_year) + pct)
+        self._fin[3].set_color("#7c3aed" if ov.margin_year >= 0 else "#dc2626")
+
+        notes = []
+        if ov.receivable_overdue_count:
+            notes.append(f"faktury po terminie (należności): {ov.receivable_overdue_count}")
+        if ov.payable_overdue_count:
+            notes.append(f"zobowiązania po terminie: {ov.payable_overdue_count} ({_money(ov.payable_overdue)})")
+        if ov.late_orders:
+            notes.append(f"zamówienia klientów po terminie realizacji: {ov.late_orders}")
+        if ov.margin_unknown_lines:
+            notes.append(f"pozycje sprzedaży bez ceny zakupu (poza marżą): {ov.margin_unknown_lines}")
+        self._fin_note.setText("⚠ " + "; ".join(notes) + "." if notes else "")
+        self._fin_note.setVisible(bool(notes))
+
+        incoming, outgoing = service.cashflow(months)
+        self._fill_bars(self._chart_cash.chart(), labels,
+                        [("Wpłaty od klientów", "#16a34a", incoming), ("Płatności dla dostawców", "#d97706", outgoing)])
+        self._fill_bars(self._chart_margin.chart(), labels,
+                        [("Marża", "#7c3aed", service.monthly_margin(sales_costs, months))])
+
+        aging = service.aging(service._receivables.list_invoices(today), today)
+        self._fill_bars(self._chart_aging.chart(), AGING_LABELS, [("Należności", "#2563eb", aging)])
+        top = service.top_clients(today.year)
+        self._fill_bars(self._chart_clients.chart(), [self._short(n) for n, _v in top] or ["—"],
+                        [("Przychód", "#4f46e5", [v for _n, v in top] or [0.0])])
+
+    @staticmethod
+    def _short(name: str, limit: int = 14) -> str:
+        return name if len(name) <= limit else name[:limit - 1] + "…"
+
+    def _refresh_suggestions(self) -> None:
+        while self._suggestions_layout.count():
+            item = self._suggestions_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        suggestions = SuggestionService().get_suggestions()
+        self._attention_title.setVisible(bool(suggestions))
+        if not suggestions:
+            return
+
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        for n, sug in enumerate(suggestions):
+            grid.addWidget(self._make_suggestion_card(sug), n // SUGGESTION_COLUMNS, n % SUGGESTION_COLUMNS)
+        for col in range(SUGGESTION_COLUMNS):
+            grid.setColumnStretch(col, 1)
+        container = QWidget()
+        container.setLayout(grid)
+        self._suggestions_layout.addWidget(container)
+
+    def _make_suggestion_card(self, s: Suggestion) -> QFrame:
+        t = self._theme
+        is_dark = QColor(t.panel_background).lightness() < 128
+        colors = {
+            "error":   ("#7f1d1d", "#fca5a5") if is_dark else ("#fef2f2", "#dc2626"),
+            "warning": ("#78350f", "#fcd34d") if is_dark else ("#fffbeb", "#d97706"),
+            "info":    ("#1e3a5f", "#93c5fd") if is_dark else ("#eff6ff", "#2563eb"),
+            "success": ("#14532d", "#86efac") if is_dark else ("#f0fdf4", "#16a34a"),
+        }
+        bg, accent = colors.get(s.severity, (t.panel_background, t.accent))
+        text_col = "#f9fafb" if is_dark else "#1f2937"
+        card = QFrame()
+        card.setObjectName("suggestionCard")  # selektor po nazwie - inaczej ramka dziedziczy sie na QLabel-e
+        card.setStyleSheet(
+            f"QFrame#suggestionCard{{background:{bg};border-left:4px solid {accent};"
+            f"border-radius:6px;}}"
+        )
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(2)
+        title = QLabel(f"{s.icon}  {s.title}")
+        title.setStyleSheet(f"color:{accent};font-weight:700;font-size:12px;background:transparent;")
+        title.setWordWrap(True)
+        body = QLabel(s.body)
+        body.setStyleSheet(f"color:{text_col};font-size:11px;background:transparent;")
+        body.setWordWrap(True)
+        lay.addWidget(title)
+        lay.addWidget(body)
+        return card
+
+    def _fill_bar(self, chart: QChart, labels: list[str],
+                  values: list[float], color: str, name: str) -> None:
+        self._fill_bars(chart, labels, [(name, color, values)])
+
+    def _fill_bars(self, chart: QChart, labels: list[str],
+                   sets: list[tuple[str, str, list[float]]]) -> None:
+        """Wykres słupkowy z jedną lub kilkoma seriami: sets = [(nazwa, kolor, wartości)]."""
+        chart.removeAllSeries()
+        for ax in chart.axes():
+            chart.removeAxis(ax)
+
+        series = QBarSeries()
+        for name, color, values in sets:
+            bar_set = QBarSet(name)
+            bar_set.setColor(QColor(color))
+            for v in values:
+                bar_set.append(v)
+            series.append(bar_set)
+        chart.addSeries(series)
+
+        axis_x = QBarCategoryAxis()
+        axis_x.append(labels)
+        chart.addAxis(axis_x, Qt.AlignBottom)
+        series.attachAxis(axis_x)
+
+        axis_y = QValueAxis()
+        axis_y.setLabelFormat("%.0f")
+        chart.addAxis(axis_y, Qt.AlignLeft)
+        series.attachAxis(axis_y)
+
+    def _fill_pnl(self, chart: QChart, labels: list[str],
+                  rev: list[float], pur: list[float], pnl: list[float]) -> None:
+        chart.removeAllSeries()
+        for ax in chart.axes():
+            chart.removeAxis(ax)
+
+        def make_series(data, name, color):
+            ls = QLineSeries()
+            ls.setName(name)
+            ls.setColor(QColor(color))
+            for i, v in enumerate(data):
+                ls.append(i, v)
+            return ls
+
+        s_rev = make_series(rev, "Sprzedaż", "#4f46e5")
+        s_pur = make_series(pur, "Zakupy", "#db2777")
+        s_pnl = make_series(pnl, "Wynik", "#16a34a")
+
+        for ser in (s_rev, s_pur, s_pnl):
+            chart.addSeries(ser)
+
+        axis_x = QBarCategoryAxis()
+        axis_x.append(labels)
+        chart.addAxis(axis_x, Qt.AlignBottom)
+        for ser in (s_rev, s_pur, s_pnl):
+            ser.attachAxis(axis_x)
+
+        axis_y = QValueAxis()
+        axis_y.setLabelFormat("%.0f")
+        chart.addAxis(axis_y, Qt.AlignLeft)
+        for ser in (s_rev, s_pur, s_pnl):
+            ser.attachAxis(axis_y)

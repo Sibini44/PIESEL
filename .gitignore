@@ -1,0 +1,20 @@
+# Srodowisko i cache Pythona
+.venv/
+__pycache__/
+*.pyc
+
+# Artefakty budowania
+build/
+dist/
+Output/
+
+# IDE
+.idea/
+
+# Dane uzytkownika (baza, kopie, ustawienia) - NIE wrzucac do repo
+data/
+*.sqlite3
+
+# Smieci
+.tmp/
+*.lnk

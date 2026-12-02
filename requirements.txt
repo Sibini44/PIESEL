@@ -1,0 +1,8 @@
+# PIESEL ERP - zależności
+# Instalacja: pip install -r requirements.txt
+
+# UI
+PySide6>=6.6.0
+
+# Budowanie instalatora (tylko dev)
+pyinstaller>=6.0.0
