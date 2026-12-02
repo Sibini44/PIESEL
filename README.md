@@ -1,40 +1,54 @@
-# Mini ERP
+# PIESEL ERP
 
-Pierwszy etap mini ERP: produkcja, zakupy, klienci, sprzedaz i magazyn w jednej lokalnej aplikacji.
+Lokalna aplikacja ERP (PySide6 + SQLite): produkcja, receptury, zakupy, sprzedaż,
+magazyn, klienci, należności, flota, raporty i asystent „Piesel”.
 
-## Uruchomienie
+## Uruchomienie ze źródeł
 
 ```powershell
-py app.py
+py -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python app_qt.py
 ```
 
-Ten etap nie wymaga instalowania dodatkowych bibliotek.
+Dane aplikacji (baza `mini_erp.sqlite3`, ustawienia, logo, kopie przed migracjami)
+trzymane są w folderze `data/` obok programu — nie trafiają do repozytorium git.
 
-## Co zawiera ten etap
+## Budowanie wersji .exe / instalatora
 
-- lokalna baza SQLite bez serwera,
-- kartoteka materialow i produktow,
-- receptury produkcyjne,
-- zlecenia produkcyjne,
-- automatyczne zuzycie materialow,
-- automatyczne zwiekszenie stanu wyrobu gotowego,
-- kartoteka klientow z przychodami i kosztami,
-- zakupy powiazane z materialami i produktami,
-- automatyczne zwiekszenie stanu po zakupie,
-- sprzedaz powiazana z klientem i produktem,
-- automatyczne zmniejszenie stanu produktu po sprzedazy,
-- automatyczna numeracja sprzedazy/faktur,
-- usuwanie rekordow z cofnieciem ruchow magazynowych tam, gdzie ma to znaczenie,
-- eksport tabel produkcyjnych i magazynowych do pliku Excel `.xlsx`.
+- `build.bat` — buduje `dist\PIESEL` (PyInstaller, plik `PIESEL.spec`) i opcjonalnie instalator Inno Setup (`installer.iss`).
+- `release.bat` — przygotowuje paczkę wydania.
 
-Skróty klawiszowe:
+Wersja programu: `mini_erp/_version.py`.
 
-Skróty klawiszowe 
-- Ctrl+N nowa sprzedaż, 
-- +K nowy klient, 
-- Ctrl+M nowy materiał
-- Ctrl+Z nowy zakup
-- Ctrl+P nowa produkcja
-- F5 odśwież,
-- Ctrl+B backup
-- Ctrl+R raporty.
+## Struktura
+
+- `app_qt.py` — punkt startowy,
+- `mini_erp/` — logika i baza danych (serwisy `*_service.py`, `database.py` z migracjami),
+- `ui_qt/` — interfejs Qt (okno główne, zakładki, okna dialogowe),
+- `assets/` — ikony i grafiki asystenta.
+
+## Skróty klawiszowe
+
+| Skrót | Działanie |
+|---|---|
+| Ctrl+N | nowa sprzedaż |
+| Ctrl+K | nowy klient |
+| Ctrl+M | nowy materiał/produkt |
+| Ctrl+Z | nowy zakup |
+| Ctrl+P | nowa produkcja |
+| Ctrl+Alt+P | produkcja zbiorcza |
+| Ctrl+Shift+M | kalkulator odzysku miedzi |
+| Ctrl+Alt+Z | cofnij ostatnie usunięcie |
+| Ctrl+B | kopia zapasowa |
+| Ctrl+R | raporty |
+| Ctrl+Shift+E | eksport bieżącego widoku do CSV |
+| Ctrl+Shift+P | paleta poleceń |
+| Ctrl+Alt+A | rozmowa z Pieselem |
+| Ctrl+Space | menu główne (wszystkie moduły) |
+| Ctrl+Shift+B | przełącz układ nawigacji |
+| Ctrl+1…9 | przypięte moduły |
+| Alt+← / Alt+→ | wstecz / dalej |
+| Ctrl+F | szukaj w tabeli |
+| F5 | odśwież |
