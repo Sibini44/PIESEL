@@ -16,6 +16,9 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton, QStyledItemDelegate, QTableView,
 )
+import logging
+
+_log = logging.getLogger(__name__)
 
 
 _NUM = re.compile(r"^[+\-−–]?\s*\d[\d\s\u00a0.,]*\s*(zł|PLN|%)?$")
@@ -115,7 +118,7 @@ class PieselTableView(QTableView):
             try:
                 header.restoreState(QByteArray(raw))
             except Exception:
-                pass
+                _log.warning("Zignorowany blad", exc_info=True)
         for sig in (header.sectionResized, header.sectionMoved, header.sortIndicatorChanged):
             sig.connect(lambda *_: self._save_timer.start())
 

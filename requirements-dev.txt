@@ -1,0 +1,3 @@
+# Narzedzia deweloperskie (nie trafiaja do PIESEL.exe)
+-r requirements.txt
+pytest>=8.0

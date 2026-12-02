@@ -94,7 +94,8 @@ if not %ISCC%=="" (
     echo.
     echo Inno Setup wykryty - tworze rowniez opcjonalny instalator...
     if not exist "Output" mkdir Output
-    %ISCC% installer.iss
+    for /f "usebackq delims=" %%v in (`.venv\Scripts\python.exe -c "from mini_erp._version import __version__ as v; print(v)"`) do set APPVER=%%v
+    %ISCC% /DAppVersion=!APPVER! installer.iss
     if not errorlevel 1 (
         echo Instalator (opcjonalny, rowniez bez UAC^): Output\PIESEL_Setup_*.exe
     )

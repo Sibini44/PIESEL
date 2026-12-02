@@ -18,6 +18,13 @@ def get_app_dir() -> Path:
     - Zbudowany .exe (PyInstaller onedir): folder obok PIESEL.exe
     - Uruchomiony ze zrodel (python app_qt.py): folder obok app_qt.py
     """
+    import os
+    override = os.environ.get("PIESEL_DATA_DIR")  # testy / osobny katalog danych
+    if override:
+        app_dir = Path(override)
+        app_dir.mkdir(parents=True, exist_ok=True)
+        return app_dir
+
     if getattr(sys, "frozen", False):
         # PyInstaller ustawia sys.executable na pelna sciezke do .exe
         base = Path(sys.executable).resolve().parent
@@ -29,3 +36,22 @@ def get_app_dir() -> Path:
     app_dir = base / "data"
     app_dir.mkdir(parents=True, exist_ok=True)
     return app_dir
+
+
+def resolve_data_path(path: str | None) -> str | None:
+    """Zamienia sciezke zapisana w bazie na istniejacy plik.
+
+    Starsze wersje zapisywaly zdjecia jako sciezki wzgledne
+    (np. "product_images/2.png") liczone od biezacego katalogu - dzialalo to
+    tylko przy starcie z folderu projektu. Teraz najpierw szukamy wzgledem
+    folderu danych (data/), potem wzgledem biezacego katalogu."""
+    if not path:
+        return None
+    p = Path(path)
+    if p.is_absolute():
+        return str(p) if p.exists() else None
+    for base in (get_app_dir(), Path.cwd()):
+        candidate = base / p
+        if candidate.exists():
+            return str(candidate)
+    return None

@@ -28,19 +28,6 @@ from PySide6.QtWidgets import (
 
 from mini_erp.models import MATERIAL, PRODUCT
 
-# Adres pliku version.json opisujacego najnowsza wersje - PUSTY = auto-update
-# wylaczony (zero prob polaczenia, zero bledow w konsoli). Wypelnij po
-# ustawieniu hostingu, patrz notatka na koncu odpowiedzi/w auto_update.py.
-# Przyklad z GitHub Releases (surowy plik z repo, ZAWSZE aktualny z brancha):
-#   VERSION_CHECK_URL = "https://raw.githubusercontent.com/<user>/<repo>/main/version.json"
-VERSION_CHECK_URL = ""
-
-
-class _UpdateCheckBridge(QObject):
-    """Sprawdzanie aktualizacji dzieje sie w watku tla (siec) - Qt nie
-    pozwala dotykac widgetow spoza glownego watku, wiec wynik wraca tutaj
-    jako sygnal (Qt sam kolejkuje polaczenia miedzy watkami)."""
-    finished = Signal(object)  # dict | None
 from mini_erp.production_service import ProductionError, ProductionService
 from mini_erp.purchase_service import PurchaseError, PurchaseService
 from mini_erp.sales_service import SalesError, SalesService
@@ -91,6 +78,9 @@ from .constants import (
     TAB_ZAKUPY,
 )
 from .date_filter import DateFilterBar, DateRangeProxyModel
+import logging
+
+_log = logging.getLogger(__name__)
 from .table_view import PieselTableView
 from .sales_grouping import group_invoices
 from .clients_tab import ClientsView
@@ -122,7 +112,7 @@ from .returns_tab import TAB_KOREKTY, ReturnsView
 from .goals_panel import GoalsPanel
 from .profitability_tab import TAB_RENTOWNOSC, ProfitabilityView
 from .formatters import fmt_currency, trend_text
-from .dialogs import QuestTab, TreasuryTab, PortfolioTab, UpdateDialog, ask_yes_no
+from .dialogs import QuestTab, TreasuryTab, PortfolioTab, ask_yes_no
 from .models import Column, ComboBoxDelegate, ListTableModel
 from .theme import Theme, ThemeManager, build_stylesheet
 from .sidebar import SidebarNav
@@ -186,11 +176,8 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         self._erp_checks_timer.timeout.connect(self._run_erp_checks)
         self._erp_checks_timer.start(10 * 60 * 1000)  # co 10 minut
 
-        self._update_bridge = _UpdateCheckBridge()
-        self._update_bridge.finished.connect(self._on_update_check_result)
-        self._pending_update_info: dict | None = None
-        if VERSION_CHECK_URL:
-            QTimer.singleShot(5000, lambda: self._check_for_updates_async(manual=False))
+        from .update_ui import UpdateManager
+        self._updates = UpdateManager(self, self._notifications)
 
         self.theme_manager  = ThemeManager()
         self._current_theme = self.theme_manager.active_theme
@@ -202,6 +189,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         self._theme_timer.timeout.connect(self._apply_theme_now)
 
         self._build_ui()
+        self._ui_ready = True   # od teraz wszystkie zakladki i serwisy istnieja
         self.apply_theme(self._current_theme)
         self._restore_geometry()
         self._wire_links()
@@ -219,8 +207,11 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         if self._backup_svc.get_auto_backup():
             try:
                 self._backup_svc.create_backup()
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.exception("Automatyczna kopia zapasowa nieudana")
+                QTimer.singleShot(2000, lambda e=exc: self._notifications.notify(
+                    kind="error", title="Automatyczna kopia zapasowa nie powiodła się",
+                    subtitle=f"{e} — sprawdź folder kopii w Plik → Kopia zapasowa"))
 
     # ------------------------------------------------------------------
     # Budowa UI
@@ -634,7 +625,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
             if raw:
                 self._sidebar.set_order(json.loads(raw))
         except Exception:
-            pass
+            _log.warning("Zignorowany blad", exc_info=True)
         self._sidebar.orderChanged.connect(
             lambda o: QSettings("PIESEL", "MainWindow").setValue("sidebar_order", json.dumps(o, ensure_ascii=False) if o else ""))
         saved = QSettings("PIESEL", "MainWindow").value("sidebar_collapsed", False, type=bool)
@@ -788,7 +779,10 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         self._assistant_action = self._act(m_set, "Asystentka", self._toggle_assistant)
         self._assistant_action.setCheckable(True)
         self._act(m_set, "Asystentka — teksty i głosy…", self.open_assistant_editor)
-        self._act(m_set, "Sprawdź aktualizacje…", lambda: self._check_for_updates_async(manual=True))
+        m_set.addSeparator()
+        self._act(m_set, "Sprawdź aktualizacje…", lambda: self._updates.check(manual=True))
+        self._act(m_set, "Ustawienia aktualizacji…", lambda: self._updates.open_settings())
+        self._act(m_set, "Przywróć wersję wbudowaną…", lambda: self._updates.revert_to_bundled())
 
         m_help = mb.addMenu("Pomoc")
         self._act(m_help, "Pokaż podpowiedzi ponownie", self._reset_hints)
@@ -1347,7 +1341,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
             quest_events.sale_completed.connect(lambda *_: (self.assistant.count("sale"), self._sale_react.start()))
             quest_events.production_completed.connect(lambda *_: (self.assistant.count("production"), self._prod_react.start()))
         except Exception:
-            pass
+            _log.warning("Zignorowany blad", exc_info=True)
 
     _ASSISTANT_TIPS = {
         TAB_SPRZEDAZ:        "Chipy nad listą filtrują jednym kliknięciem, a prawy przycisk na fakturze pozwala „przejść do klienta”.",
@@ -1518,7 +1512,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
                     return self.assistant.contextual("fleet", f"Do przeglądu: {names(service, lambda r: r['name'])}",
                                                      "worry", lambda: self.show_filtered("fleet"))
         except Exception:
-            pass
+            _log.warning("Zignorowany blad", exc_info=True)
         return False
 
     def open_assistant_editor(self) -> None:
@@ -1656,6 +1650,8 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
 
     def _refresh_todo(self) -> None:
         """Buduje listę „Co dziś do zrobienia” z tych samych danych co alerty."""
+        if not getattr(self, "_ui_ready", False):
+            return   # sygnal zmiany zakladki w trakcie budowania okna - pelne odswiezenie nastapi zaraz potem
         from datetime import date, timedelta
         items = []
         try:
@@ -1730,7 +1726,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
                               ", ".join(unlisted[:3]) + ("…" if len(unlisted) > 3 else ""),
                               lambda: self.show_filtered("listings_missing")))
         except Exception:
-            pass
+            _log.warning("Zignorowany blad", exc_info=True)
         self._todo_panel.set_items(items)
         self._todo_items = items
         if hasattr(self, "assistant"):
@@ -2049,44 +2045,3 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
             return f"Produkt: {record.product_name}  |  Ilosc: {record.quantity:.3f}  |  {record.created_at[:10]}"
         return 
 
-    # ------------------------------------------------------------------
-    # Auto-update hook
-    # ------------------------------------------------------------------
-
-    def _show_update_dialog(self) -> None:
-        info = getattr(self, "_pending_update_info", None)
-        if info:
-            UpdateDialog(info, parent=self).exec()
-
-    def _check_for_updates_async(self, manual: bool = False) -> None:
-        if not VERSION_CHECK_URL:
-            if manual:
-                self._notifications.notify(kind="info", title="Auto-update wyłączony",
-                                            subtitle="VERSION_CHECK_URL nie jest ustawiony.")
-            return
-
-        import threading
-
-        def worker():
-            from mini_erp.auto_update import check_for_update
-            info = check_for_update(VERSION_CHECK_URL)
-            self._update_bridge.finished.emit({"info": info, "manual": manual})
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_update_check_result(self, payload: dict) -> None:
-        info = payload.get("info")
-        manual = payload.get("manual", False)
-
-        if not info:
-            if manual:
-                self._notifications.notify(kind="success", title="Masz najnowszą wersję")
-            return
-
-        self._pending_update_info = info
-        self._notifications.notify(
-            kind="info",
-            title=f"Dostępna aktualizacja {info.get('version', '')}",
-            subtitle="Kliknij, aby zobaczyć szczegóły i zainstalować",
-            on_click=self._show_update_dialog,
-        )

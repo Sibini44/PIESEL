@@ -15,12 +15,48 @@ python app_qt.py
 Dane aplikacji (baza `mini_erp.sqlite3`, ustawienia, logo, kopie przed migracjami)
 trzymane są w folderze `data/` obok programu — nie trafiają do repozytorium git.
 
-## Budowanie wersji .exe / instalatora
+## Testy
 
-- `build.bat` — buduje `dist\PIESEL` (PyInstaller, plik `PIESEL.spec`) i opcjonalnie instalator Inno Setup (`installer.iss`).
-- `release.bat` — przygotowuje paczkę wydania.
+```powershell
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
 
-Wersja programu: `mini_erp/_version.py`.
+Testy używają osobnej, tymczasowej bazy — prawdziwe dane z `data/` nie są dotykane.
+
+## Wydawanie wersji
+
+Wersja programu jest w jednym miejscu: `mini_erp/_version.py` (`__version__`).
+
+### Aktualizacja kodu (zwykle) — bez nowego .exe
+
+1. Zmień kod i sprawdź go (`python app_qt.py`, testy).
+2. Uruchom `aktualizacja.bat` — poda nową wersję, uruchomi testy, zrobi commit i `git push`.
+3. Każdy `PIESEL.exe` przy starcie sprawdzi repozytorium na GitHubie i zaproponuje
+   instalację (albo ręcznie: *Ustawienia → Sprawdź aktualizacje…*). Pobierany jest
+   tylko kod (`mini_erp/`, `ui_qt/`, `assets/`) do `data\code_updates\`.
+
+Zabezpieczenia: pliki z błędem składni nie zostaną zainstalowane; jeśli program
+z aktualizacją nie wystartuje, następne uruchomienie wraca do wersji wbudowanej
+w .exe. Ręcznie: *Ustawienia → Przywróć wersję wbudowaną…* albo start
+`PIESEL.exe --bez-aktualizacji`. Logi: `data\logs\piesel.log`.
+
+**Prywatne repozytorium:** każdy PIESEL.exe potrzebuje tokenu (GitHub → Settings →
+Developer settings → Fine-grained tokens → dostęp tylko do repo PIESEL, uprawnienie
+*Contents: Read-only*), wpisanego w *Ustawienia → Ustawienia aktualizacji…*.
+
+### Nowy .exe (rzadko)
+
+Potrzebny, gdy zmiana wymaga czegoś, czego nie ma w .exe — nowej biblioteki
+w `requirements.txt` albo zmiany `PIESEL.spec`. Wtedy:
+
+```powershell
+.\release.bat 2.0.0 --runtime
+```
+
+`--runtime` podbija `__runtime__` — starsze .exe nie zainstalują takiej wersji
+z repo, tylko poproszą o nowy instalator. Wynik w folderze `releases\`.
+Sam build bez zmiany wersji: `build.bat`.
 
 ## Struktura
 

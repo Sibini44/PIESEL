@@ -18,6 +18,9 @@ from difflib import SequenceMatcher
 from typing import Callable
 
 from mini_erp.database import connect
+import logging
+
+_log = logging.getLogger(__name__)
 
 EPS = 0.004
 
@@ -208,7 +211,7 @@ class Brain:
                     self._need_rebuild = False
                     return m
             except Exception:
-                pass
+                _log.warning("Zignorowany blad", exc_info=True)
         try:
             base = _builtin_model()
         except Exception:
@@ -262,7 +265,7 @@ class Brain:
                 os.replace(tmp, up[1])
                 self.model = m
         except Exception:
-            pass
+            _log.warning("Zignorowany blad", exc_info=True)
 
     def learn(self, text: str, label: str, background: bool = True) -> None:
         """Zapamietuje poprawke (tekst -> intencja) i douczha model; zapis w folderze danych obok programu."""

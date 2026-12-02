@@ -4,6 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from mini_erp.database import connect
+import logging
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -31,6 +34,6 @@ class LabelService:
                                       "ORDER BY w.is_main DESC, w.name"):
                     locs.setdefault(r["item_id"], []).append((r["location"] if r["is_main"] else f"{r['wname']}: {r['location']}"))
             except Exception:
-                pass
+                _log.warning("Zignorowany blad", exc_info=True)
         return [LabelItem(i["id"], i["sku"], i["name"], i["item_type"], i["unit"], prices.get(i["id"]),
                           " · ".join(locs.get(i["id"], []))) for i in items]

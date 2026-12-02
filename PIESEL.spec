@@ -10,7 +10,46 @@
 
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+# --- Aktualizacje kodu z GitHuba (mini_erp/code_update.py) -----------------
+# Kod programu moze byc pozniej podmieniony nowszym z repozytorium BEZ
+# budowania nowego .exe. Taki kod moze zaimportowac modul biblioteki
+# standardowej albo Qt, ktorego dzisiejszy kod nie uzywa - dlatego .exe
+# zawiera cala biblioteke standardowa i typowe moduly PySide6 "na zapas".
+# Gdy zmiana wymaga czegos spoza tej listy (nowa biblioteka z pip), podbij
+# __runtime__ w mini_erp/_version.py i zbuduj nowy .exe.
+_STDLIB_SKIP = {
+    "tkinter", "turtle", "turtledemo", "idlelib", "test", "lib2to3", "ensurepip",
+    "venv", "pydoc_data", "this", "antigravity", "curses", "readline", "pty", "tty",
+}
+
+
+def _stdlib_modules():
+    import importlib.util
+    mods = []
+    for name in sorted(sys.stdlib_module_names):
+        if name.startswith("_") or name in _STDLIB_SKIP:
+            continue
+        try:
+            if importlib.util.find_spec(name) is None:
+                continue
+        except Exception:
+            continue
+        mods.append(name)
+        try:
+            mods += collect_submodules(name, filter=lambda n: ".test" not in n and ".idle" not in n)
+        except Exception:
+            pass
+    return mods
+
+
+QT_SPARE_MODULES = [
+    "PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "PySide6.QtSvg",
+    "PySide6.QtSvgWidgets", "PySide6.QtNetwork", "PySide6.QtSql", "PySide6.QtPdf",
+    "PySide6.QtPdfWidgets", "PySide6.QtConcurrent", "PySide6.QtXml",
+    "PySide6.QtQuickControls2",
+]
 
 APP_NAME    = "PIESEL"
 ENTRY_POINT = "app_qt.py"
@@ -49,6 +88,8 @@ a = Analysis(
         # appka trzyma dzwiek powiadomien (achievement.wav) - ten ponizej to
         # zasob build-time, wbudowany w .exe, nie do edycji przez uzytkownika.
         ("assets/icon.ico", "assets"),
+        # Grafiki i teksty asystentki (ui_qt/assistant.py szuka ich w assets/assistant)
+        ("assets/assistant", "assets/assistant"),
         # Jesli masz assets (logo, ikony) - odkomentuj:
         # ("assets/*", "assets"),
         *qml_plugin_datas,
@@ -70,6 +111,10 @@ a = Analysis(
         "PySide6.QtQml",
         # sqlite3 jest w stdlib ale warto wymienic dla pewnosci
         "sqlite3",
+        # Loader aktualizacji (zostaje w .exe na stale)
+        "piesel_bootstrap",
+        *QT_SPARE_MODULES,
+        *_stdlib_modules(),
     ],
     hookspath=[],
     hooksconfig={},

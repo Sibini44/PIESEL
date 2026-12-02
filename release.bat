@@ -1,55 +1,40 @@
 @echo off
-REM PIESEL ERP - Wydanie nowej wersji (lokalny auto-update, bez hostingu www)
+REM PIESEL ERP - wydanie PELNEJ wersji programu (PIESEL.exe + ZIP + instalator)
 REM
-REM Automatyzuje CALA petle: podbicie numeru w mini_erp\_version.py,
-REM build przez istniejacy build.bat, spakowanie ZIP-a z numerem wersji,
-REM skopiowanie go do lokalnego folderu "releases" i napisanie tam
-REM version.json z poprawnym URL-em (file:// - dziala na lokalnym dysku
-REM I na dysku sieciowym \\serwer\udzial, bez zadnego serwera www).
+REM Kiedy uzywac:
+REM   - pierwszy raz, zeby miec PIESEL.exe,
+REM   - gdy zmiana wymaga nowego .exe (nowa biblioteka w requirements.txt,
+REM     zmiana PIESEL.spec) - wtedy: release.bat 2.0.0 --runtime
+REM Zwykle zmiany w kodzie wydawaj przez aktualizacja.bat - PIESEL.exe
+REM pobierze je sam z GitHuba, bez nowego .exe.
 REM
 REM Uzycie:
-REM   release.bat 1.0.1
-REM   release.bat 1.0.1 \\SERWER\udzial\PIESEL_releases   (folder sieciowy)
+REM   release.bat                 (zbuduje biezaca wersje bez zmiany numeru)
+REM   release.bat 1.1.0           (ustawi wersje 1.1.0 i zbuduje)
+REM   release.bat 2.0.0 --runtime (j.w. + podbija __runtime__)
 REM
-REM Domyslny folder releasow (jesli nie podasz drugiego argumentu) -
-REM edytuj RELEASES_DIR ponizej raz, potem juz nie musisz podawac go
-REM za kazdym razem.
+REM Wynik: folder releases\ w projekcie (nie trafia do git).
 
 setlocal enabledelayedexpansion
+cd /d "%~dp0"
 
-set RELEASES_DIR=C:\PIESEL_releases
-
-if "%~1"=="" (
-    echo Nie podano numeru wersji jako argument - mozesz go wpisac teraz.
-    echo ^(Jesli wolisz podawac argumentem: release.bat NOWA_WERSJA [folder_releasow]^)
-    echo.
-    set /p NEWVER=Podaj numer nowej wersji ^(np. 1.0.1^): 
-    if "!NEWVER!"=="" (
-        echo Nie podano wersji - przerywam.
-        pause
-        exit /b 1
-    )
-) else (
-    set NEWVER=%~1
-)
-if not "%~2"=="" set RELEASES_DIR=%~2
-
-echo.
-echo ========================================
-echo   PIESEL ERP - Wydanie wersji %NEWVER%
-echo   Folder releasow: %RELEASES_DIR%
-echo ========================================
-echo.
-
-if not exist "mini_erp\_version.py" (
-    echo BLAD: nie znaleziono mini_erp\_version.py
+if not exist ".venv\Scripts\python.exe" (
+    echo BLAD: Nie znaleziono .venv - patrz README.md
     pause & exit /b 1
 )
 
-echo [1/4] Zapisuje wersje %NEWVER% do mini_erp\_version.py...
-> "mini_erp\_version.py" echo __version__ = "%NEWVER%"
+if not "%~1"=="" (
+    .venv\Scripts\python.exe tools\set_version.py %1 %2
+    if errorlevel 1 ( pause & exit /b 1 )
+)
+for /f "usebackq delims=" %%v in (`.venv\Scripts\python.exe tools\set_version.py`) do set VER=%%v
 
-echo [2/4] Buduje przez build.bat (wcisnij klawisz, gdy build.bat poprosi)...
+echo.
+echo ========================================
+echo   PIESEL ERP - pelne wydanie wersji %VER%
+echo ========================================
+echo.
+
 call build.bat
 
 if not exist "PIESEL_portable.zip" (
@@ -57,25 +42,17 @@ if not exist "PIESEL_portable.zip" (
     pause & exit /b 1
 )
 
-echo [3/4] Kopiuje ZIP do folderu releasow...
-if not exist "%RELEASES_DIR%" mkdir "%RELEASES_DIR%"
-set RELEASE_ZIP=PIESEL_v%NEWVER%.zip
-copy /Y "PIESEL_portable.zip" "%RELEASES_DIR%\%RELEASE_ZIP%" >nul
-
-echo [4/4] Pisze version.json (poprawny URL przez pathlib.as_uri, dziala tez dla \\serwer\udzial)...
-call .venv\Scripts\activate.bat 2>nul
-python -c "import json, sys; from pathlib import Path; releases_dir = Path(r'%RELEASES_DIR%'); zip_uri = (releases_dir / r'%RELEASE_ZIP%').resolve().as_uri(); data = {'version': '%NEWVER%', 'download_url': zip_uri, 'changelog': ''}; (releases_dir / 'version.json').write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding='utf-8'); print('version.json URI:', (releases_dir / 'version.json').resolve().as_uri())"
+if not exist "releases" mkdir "releases"
+copy /Y "PIESEL_portable.zip" "releases\PIESEL_v%VER%.zip" >nul
+if exist "Output\PIESEL_Setup_%VER%.exe" copy /Y "Output\PIESEL_Setup_%VER%.exe" "releases\" >nul
 
 echo.
 echo ========================================
-echo   Gotowe!
+echo   Gotowe: releases\PIESEL_v%VER%.zip
 echo ========================================
 echo.
-echo   ZIP:          %RELEASES_DIR%\%RELEASE_ZIP%
-echo   version.json: %RELEASES_DIR%\version.json
-echo.
-echo   Skopiuj adres "version.json URI" wypisany powyzej do
-echo   VERSION_CHECK_URL w ui_qt\main_window.py - to wszystko,
-echo   zero hostingu, zero uploadu.
+echo   Pamietaj, zeby wyslac zmiane wersji do repo (aktualizacja.bat
+echo   albo git commit + git push) - inaczej programy z tej paczki
+echo   beda widzialy w repo starsza wersje.
 echo.
 pause

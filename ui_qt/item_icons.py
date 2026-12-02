@@ -30,7 +30,9 @@ def _render(item_type: str, name: str, image_path: str | None) -> QImage:
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     rect = QRectF(1, 1, RENDER_PX - 2, RENDER_PX - 2)
     radius = RENDER_PX * 0.2
-    photo = QImage(image_path) if image_path and os.path.exists(image_path) else QImage()
+    from mini_erp.paths import resolve_data_path
+    image_path = resolve_data_path(image_path)
+    photo = QImage(image_path) if image_path else QImage()
     if not photo.isNull():
         clip = QPainterPath()
         clip.addRoundedRect(rect, radius, radius)

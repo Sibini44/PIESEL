@@ -20,6 +20,9 @@ from .dialogs import (
 from .csv_dialogs import CsvExportDialog, CsvImportDialog
 from .company_dialog import CompanyDialog
 from .command_palette import CommandPalette, PaletteCommand
+import logging
+
+_log = logging.getLogger(__name__)
 
 
 class SystemMixin:
@@ -125,7 +128,7 @@ class SystemMixin:
                     rows.append((f"Faktura: {inv.invoice_number} — {inv.client_name}",
                                  f"{inv.invoice_number} {inv.client_name}", TAB_SPRZEDAZ, inv.invoice_number))
             except Exception:
-                pass
+                _log.warning("Zignorowany blad", exc_info=True)
             cache["rows"] = rows
             return rows
 
@@ -197,8 +200,8 @@ class SystemMixin:
             if legacy and Path(legacy).exists():
                 self.company.set_logo_from_file(legacy)
                 self.company.save()
-        except Exception:
-            pass   # brak starego logo albo nieczytelny plik - nic nie tracimy
+        except Exception:   # brak starego logo albo nieczytelny plik - nic nie tracimy
+            _log.warning("Zignorowany blad", exc_info=True)
 
 
     def _reload_logo(self) -> None:
@@ -262,7 +265,7 @@ class SystemMixin:
             path = self.company.logo_path()
             self._backup_svc.set_logo_path(str(path) if path else "")
         except Exception:
-            pass
+            _log.warning("Zignorowany blad", exc_info=True)
         self._status("Dane firmy zapisane.")
 
 

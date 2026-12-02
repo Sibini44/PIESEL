@@ -40,6 +40,9 @@ from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPixmap, QShort
 from PySide6.QtSvg import QSvgRenderer
 from .assistant_content import AssistantContent
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget)
+import logging
+
+_log = logging.getLogger(__name__)
 
 ASSET_DIR = Path(__file__).resolve().parent.parent / "assets" / "assistant"
 AVATAR_PX = 112
@@ -155,7 +158,7 @@ def list_presets() -> list[tuple[str, str]]:
                 try:
                     name = str(json.loads((d / "preset.json").read_text(encoding="utf-8")).get("name") or name)
                 except Exception:
-                    pass
+                    _log.warning("Zignorowany blad", exc_info=True)
                 out.append((d.name, name))
     return out
 
@@ -212,7 +215,7 @@ def load_avatar(state: str, px: int | None = None, preset: str | None = None) ->
             else:
                 return _render_svg(f.read_bytes(), px)
         except Exception:
-            pass
+            _log.warning("Zignorowany blad", exc_info=True)
     return _render_svg(mascot_svg(state), px)
 
 
@@ -865,7 +868,7 @@ class AssistantWidget(QWidget):
                 import winsound
                 winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC)
             except Exception:
-                pass
+                _log.warning("Zignorowany blad", exc_info=True)
 
     def tips_enabled(self) -> bool:
         return self._settings.value("tips", True, type=bool)

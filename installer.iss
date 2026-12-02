@@ -9,19 +9,22 @@
 ;
 ; Uzycie:
 ;   1. Zbuduj aplikacje: pyinstaller PIESEL.spec
-;   2. Skompiluj instalator: iscc installer.iss
+;   2. Skompiluj instalator: iscc /DAppVersion=1.2.3 installer.iss  (build.bat robi to sam)
 ;   Wynik: Output\PIESEL_Setup_1.0.0.exe  (instalacja bez okna UAC)
 
 #define AppName      "PIESEL ERP"
-#define AppVersion   "1.0.0"
-#define AppPublisher "Twoja Firma"
-#define AppURL       "https://github.com/TWOJ_USER/PIESEL"
+; Wersja przekazywana przez build.bat z mini_erp\_version.py (iscc /DAppVersion=...)
+#ifndef AppVersion
+  #define AppVersion "0.0.0-dev"
+#endif
+#define AppPublisher "Sibini44"
+#define AppURL       "https://github.com/Sibini44/PIESEL"
 #define AppExeName   "PIESEL.exe"
 #define SourceDir    "dist\PIESEL"
 
 [Setup]
 ; Unikalny GUID - wygeneruj nowy na: https://www.guidgenerator.com/
-AppId={{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
+AppId={{52464353-1EF1-4CE9-AA29-01AD78EE6D84}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}

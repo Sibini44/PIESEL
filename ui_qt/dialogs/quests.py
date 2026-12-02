@@ -25,6 +25,9 @@ from PySide6.QtWidgets import (
 from ..formatters import fmt_qty
 from ..searchable_combo import SearchableItemCombo
 from ._common import BaseDialog, _save_cancel_buttons
+import logging
+
+_log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -255,8 +258,8 @@ class QuestTab(QWidget):
         if self._products_getter is not None:
             try:
                 self._set_products(self._products_getter())
-            except Exception:
-                pass   # zostaja produkty z poprzedniego odswiezenia
+            except Exception:   # zostaja produkty z poprzedniego odswiezenia
+                _log.warning("Zignorowany blad", exc_info=True)
 
         active = self._svc.list_active()
         self._active_table.setRowCount(len(active))

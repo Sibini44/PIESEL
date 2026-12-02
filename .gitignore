@@ -18,3 +18,13 @@ data/
 # Smieci
 .tmp/
 *.lnk
+
+# Wydania i paczki
+releases/
+PIESEL_portable.zip
+
+# Stare pliki odlozone z repo
+_archiwum/
+
+# Testy
+.pytest_cache/

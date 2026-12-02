@@ -49,7 +49,6 @@ from .system import (
     ExportDialog,
     NotificationHistoryDialog,
     ReportDialog,
-    UpdateDialog,
 )  # noqa: F401
 from .quests import (
     QuestDialog,

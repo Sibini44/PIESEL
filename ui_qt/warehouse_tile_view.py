@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from mini_erp.models import MATERIAL, PRODUCT
-from mini_erp.paths import get_app_dir
+from mini_erp.paths import get_app_dir, resolve_data_path
 
 # Katalog na kopie zdjęć produktów, trzymany obok bazy/aplikacji
 # (portable build — nie odwołujemy się do oryginalnej ścieżki użytkownika).
@@ -262,8 +262,8 @@ class WarehouseTileView(QListWidget):
         name = getattr(item, "name", "")
 
         # 1) wlasne zdjecie produktu, jesli ustawione i istnieje na dysku
-        path = getattr(item, "image_path", None)
-        if path and os.path.exists(path):
+        path = resolve_data_path(getattr(item, "image_path", None))
+        if path:
             return QIcon(self._cached_pixmap(f"warehouse_thumb_{path}", path))
 
         # 2) plik ikony kategorii, jesli ktos go dorzucil do projektu
