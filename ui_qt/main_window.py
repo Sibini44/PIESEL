@@ -551,12 +551,13 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
     # Kolejnosc i grupy modulow w panelu bocznym. Nazwy musza byc zgodne z
     # constants.py; zakladki spoza listy trafiaja do grupy "Pozostałe".
     _NAV_GROUPS: list[tuple[str, list[str]]] = [
-        ("Przegląd",             [TAB_DASHBOARD, TAB_KALENDARZ, TAB_ZDROWIE, TAB_QUESTY]),
+        ("Przegląd",             [TAB_DASHBOARD, TAB_KALENDARZ, TAB_ZDROWIE]),
         ("Sprzedaż",             [TAB_SPRZEDAZ, TAB_ZAMOWIENIA, TAB_OFERTY, TAB_KOREKTY, TAB_NALEZNOSCI, TAB_KLIENCI, TAB_CENNIK, TAB_WYCENA, TAB_OGLOSZENIA]),
         ("Zakupy",               [TAB_ZAKUPY, TAB_ZAMOWIENIA_DOSTAWCOM, TAB_PRZYJECIA, TAB_ZOBOWIAZANIA]),
         ("Magazyn i produkcja",  [TAB_MAGAZYN, TAB_MAGAZYNY, TAB_DOKUMENTY_MAG, TAB_INWENTARYZACJA, TAB_PROGNOZA, TAB_RECEPTURY, TAB_HISTORIA_PRODUKCJI, TAB_ETYKIETY]),
-        ("Finanse",              [TAB_RENTOWNOSC, TAB_TREASURY, TAB_PORTFEL]),
+        ("Finanse",              [TAB_RENTOWNOSC, TAB_TREASURY]),
         ("Logistyka i kontakty", [TAB_FLOTA, TAB_LOGISTYKA, TAB_KSIAZKA]),
+        ("Osobiste",             [TAB_PORTFEL, TAB_QUESTY]),
     ]
 
     # Ladniejsze etykiety (z polskimi znakami) - same stale w constants.py
@@ -735,7 +736,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
 
         m_file = mb.addMenu("Plik")
         self._act(m_file, "Kopia zapasowa…",    self.open_backup, "Ctrl+B")
-        self._act(m_file, "Cofnij ostatnie usunięcie", self.undo_last_delete, "Ctrl+Alt+Z")
+        self._act(m_file, "Cofnij ostatnie usunięcie", self.undo_last_delete, "Ctrl+Z")
         m_file.addSeparator()
         self._act(m_file, "Eksport do Excela…", self.export_excel)
         self._act(m_file, "Eksport do CSV (księgowa, listy)…", self.open_csv_export)
@@ -752,7 +753,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         m_act.addSeparator()
         self._act(m_act, "Dodaj klienta", self.add_client, "Ctrl+K")
         self._act(m_act, "Nowa sprzedaż", self.record_sale, "Ctrl+N")
-        self._act(m_act, "Nowy zakup",    self.add_purchase, "Ctrl+Z")
+        self._act(m_act, "Nowy zakup",    self.add_purchase, "Ctrl+Shift+N")
 
         m_rep = mb.addMenu("Raporty")
         self._act(m_rep, "Otwórz raporty…", self.open_reports, "Ctrl+R")
@@ -1356,7 +1357,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         TAB_HISTORIA_PRODUKCJI: "Ctrl+Alt+P otwiera produkcję zbiorczą: kilka produktów z kilku materiałów naraz.",
         TAB_NALEZNOSCI:      "„Dodaj wpłatę” rozlicza fakturę, a w oknach Ctrl+Enter zatwierdza bez sięgania po mysz.",
         TAB_KLIENCI:         "Prawy przycisk w tabeli otwiera „Przejdź do…”, a Ctrl+Shift+P — paletę poleceń z wyszukiwaniem wszystkiego.",
-        TAB_ZAKUPY:          "Skrót Ctrl+Z dodaje nowy zakup — tak, w tym programie to nie „cofnij”. Cofanie usunięcia to Ctrl+Alt+Z.",
+        TAB_ZAKUPY:          "Skrót Ctrl+Shift+N dodaje nowy zakup. Ctrl+Z cofa ostatnie usunięcie.",
         TAB_ZAMOWIENIA:      "Zamówienie klienta przechodzi przyciskami: „Potwierdź”, potem „Realizuj → faktura…”. Pomyłkę cofnie „Przywróć”.",
         TAB_ZAMOWIENIA_DOSTAWCOM: "Gdy towar dotrze, kliknij „Przyjmij dostawę…” przy zamówieniu — nie wpisuj go drugi raz ręcznie.",
         TAB_KOREKTY:         "Tu wystawisz korektę do istniejącej faktury, np. przy zwrocie towaru albo obniżce ceny.",

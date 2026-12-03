@@ -631,7 +631,7 @@ Recznie: menu Plik, Kopia zapasowa (Ctrl+B). Automatycznie: appka sama kopiuje b
 Ustawienia, Wyglad i motywy - gotowe motywy jasne/ciemne albo wlasny, zapisywany na dysku.
 
 ## Skroty klawiszowe
-Ctrl+N nowa sprzedaz, Ctrl+K nowy klient, Ctrl+M nowa pozycja magazynowa, Ctrl+Z nowy zakup, Ctrl+P nowa produkcja, Ctrl+B kopia zapasowa, Ctrl+R raporty, F5 odswiez.
+Ctrl+N nowa sprzedaz, Ctrl+K nowy klient, Ctrl+M nowa pozycja magazynowa, Ctrl+Shift+N nowy zakup, Ctrl+Z cofnij usuniecie, Ctrl+P nowa produkcja, Ctrl+B kopia zapasowa, Ctrl+R raporty, F5 odswiez.
 
 ## Eksport i raporty
 Plik, Eksport do Excela (glowne dane ERP) oraz Raporty, Otworz raporty (podglad HTML, mozliwosc zapisu do pliku).
@@ -690,9 +690,18 @@ Plik, Eksport do Excela (glowne dane ERP) oraz Raporty, Otworz raporty (podglad 
             except OSError:
                 return self.DEFAULT_INSTRUCTIONS_TXT  # brak uprawnien do zapisu - pokaz chociaz domyslna tresc
         try:
-            return path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8")
         except OSError:
             return self.DEFAULT_INSTRUCTIONS_TXT
+        # Skroty zmienione w wersji 1.0.2: Ctrl+Z = cofnij, nowy zakup = Ctrl+Shift+N
+        old = "Ctrl+Z nowy zakup"
+        if old in text:
+            text = text.replace(old, "Ctrl+Shift+N nowy zakup, Ctrl+Z cofnij usuniecie")
+            try:
+                path.write_text(text, encoding="utf-8")
+            except OSError:
+                pass
+        return text
 
     @staticmethod
     def _txt_to_html(text: str) -> str:

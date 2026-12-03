@@ -81,7 +81,7 @@ class SystemMixin:
                 ))
         actions = [
             ("Nowa sprzedaż",            self.record_sale,     "Ctrl+N", "faktura"),
-            ("Nowy zakup",               self.add_purchase,    "Ctrl+Z", "dostawca"),
+            ("Nowy zakup",               self.add_purchase,    "Ctrl+Shift+N", "dostawca"),
             ("Dodaj klienta",            self.add_client,      "Ctrl+K", "kontrahent"),
             ("Dodaj materiał / produkt", self.add_item,        "Ctrl+M", "magazyn pozycja"),
             ("Dodaj składnik receptury", self.add_recipe_line, "",       "receptura"),
@@ -91,7 +91,7 @@ class SystemMixin:
             ("Rozchód wewnętrzny RW",    self.new_stock_issue, "",       "magazyn rw strata"),
             ("Nowy magazyn",             self.new_warehouse,   "",       "lokalizacja"),
             ("Kalkulator odzysku miedzi", self.open_copper_calculator, "Ctrl+Shift+M", "kable miedź złom"),
-            ("Cofnij ostatnie usunięcie", self.undo_last_delete, "Ctrl+Alt+Z", "przywróć"),
+            ("Cofnij ostatnie usunięcie", self.undo_last_delete, "Ctrl+Z", "przywróć"),
             ("Eksportuj bieżący widok do CSV", self.export_current_view_csv, "Ctrl+Shift+E", "excel tabela"),
             ("Raporty",                  self.open_reports,    "Ctrl+R", ""),
             ("Kopia zapasowa",           self.open_backup,     "Ctrl+B", "backup"),

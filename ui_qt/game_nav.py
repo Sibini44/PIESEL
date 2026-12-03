@@ -4,6 +4,7 @@ from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QSettings, Qt, QT
 from PySide6.QtGui import QColor, QDrag, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QMenu,
     QFrame,
     QGraphicsDropShadowEffect,
     QGridLayout,
@@ -165,12 +166,12 @@ class _HubTile(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setMinimumSize(150, 48)
-        self.setMaximumHeight(52)
+        self.setMinimumSize(150, 44)
+        self.setMaximumHeight(46)
         # Uklad poziomy: ikona z lewej, nazwa + informacja z prawej - kompaktowo,
         # zeby wszystkie moduly miescily sie bez przewijania.
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 4, 8, 4)
+        lay.setContentsMargins(10, 2, 8, 2)
         lay.setSpacing(10)
         self._icon = QLabel(icon or label[:1])
         self._icon.setObjectName("hubTileIcon")
@@ -205,6 +206,15 @@ class _HubTile(QPushButton):
     def set_pinned(self, pinned: bool) -> None:
         self._pin.setText("📌" if pinned else "")
 
+    def set_hidden_look(self, hidden: bool) -> None:
+        """Ukryty modul pokazany na zyczenie („Pokaz ukryte”) - przygaszony."""
+        eff = None
+        if hidden:
+            from PySide6.QtWidgets import QGraphicsOpacityEffect
+            eff = QGraphicsOpacityEffect(self)
+            eff.setOpacity(0.45)
+        self.setGraphicsEffect(eff)
+
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.RightButton:
             self.rightClicked.emit()
@@ -218,6 +228,7 @@ class HubOverlay(QWidget):
 
     navigate = Signal(int)
     pinToggled = Signal(int)
+    hiddenToggled = Signal(int)
 
     def __init__(self, host: QWidget) -> None:
         super().__init__(host)
@@ -227,6 +238,8 @@ class HubOverlay(QWidget):
         self._section_labels: list[tuple[QLabel, list[_HubTile], QWidget]] = []
         self._groups: list[tuple[str, list[tuple[int, str, str]]]] = []
         self._pinned: set[int] = set()
+        self._hidden: set[int] = set()
+        self._show_hidden = False
         self._info: dict[int, tuple[str, str]] = {}
         self._current = -1
 
@@ -237,8 +250,8 @@ class HubOverlay(QWidget):
         self._panel.setMaximumWidth(1080)
         outer.addWidget(self._panel)
         panel_lay = QVBoxLayout(self._panel)
-        panel_lay.setContentsMargins(24, 16, 24, 16)
-        panel_lay.setSpacing(12)
+        panel_lay.setContentsMargins(24, 14, 24, 12)
+        panel_lay.setSpacing(8)
 
         head = QHBoxLayout()
         self._title = QLabel("PIESEL")
@@ -254,7 +267,7 @@ class HubOverlay(QWidget):
         self._search.returnPressed.connect(self._open_first)
         head.addWidget(self._search)
         head.addStretch(1)
-        hint = QLabel("Esc – zamknij   ·   prawy klik – przypnij do paska")
+        hint = QLabel("Esc – zamknij   ·   prawy klik – przypnij lub ukryj")
         hint.setObjectName("subtitle")
         head.addWidget(hint)
         panel_lay.addLayout(head)
@@ -269,17 +282,27 @@ class HubOverlay(QWidget):
         self._body.setStyleSheet("background:transparent;")
         self._body_lay = QVBoxLayout(self._body)
         self._body_lay.setContentsMargins(0, 0, 6, 0)
-        self._body_lay.setSpacing(6)
+        self._body_lay.setSpacing(4)
         self._scroll.setWidget(self._body)
         panel_lay.addWidget(self._scroll, 1)
+
+        self._hidden_btn = QPushButton("")
+        self._hidden_btn.setFlat(True)
+        self._hidden_btn.setCursor(Qt.PointingHandCursor)
+        self._hidden_btn.setObjectName("hubHiddenToggle")
+        self._hidden_btn.setStyleSheet("QPushButton#hubHiddenToggle{text-align:left;padding:2px 4px;}"
+                                       "QPushButton#hubHiddenToggle:hover{text-decoration:underline;}")
+        self._hidden_btn.clicked.connect(self._toggle_show_hidden)
+        panel_lay.addWidget(self._hidden_btn, 0, Qt.AlignLeft)
 
         self.hide()
         host.installEventFilter(self)
         QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self.close_hub)
 
     # ------------------------------------------------------------------
-    def build(self, groups, pinned: set[int], current: int) -> None:
+    def build(self, groups, pinned: set[int], current: int, hidden: set[int] | None = None) -> None:
         self._groups, self._pinned, self._current = groups, set(pinned), current
+        self._hidden = set(hidden or ())
         while self._body_lay.count():
             item = self._body_lay.takeAt(0)
             if item.widget():
@@ -294,15 +317,15 @@ class HubOverlay(QWidget):
             self._body_lay.addWidget(label)
             grid_host = QWidget()
             grid = QGridLayout(grid_host)
-            grid.setContentsMargins(0, 0, 0, 4)
-            grid.setSpacing(8)
+            grid.setContentsMargins(0, 0, 0, 2)
+            grid.setSpacing(6)
             tiles = []
             for n, (index, name, icon) in enumerate(items):
                 tile = _HubTile(index, name, icon)
                 tile.setChecked(index == current)
                 tile.set_pinned(index in self._pinned)
                 tile.clicked.connect(lambda _=False, i=index: self._choose(i))
-                tile.rightClicked.connect(lambda i=index: self.pinToggled.emit(i))
+                tile.rightClicked.connect(lambda i=index: self._tile_menu(i))
                 grid.addWidget(tile, n // HUB_COLUMNS, n % HUB_COLUMNS)
                 tiles.append(tile)
                 self._tiles.append(tile)
@@ -328,6 +351,25 @@ class HubOverlay(QWidget):
         self._pinned = set(pinned)
         self.refresh_info()
 
+    def set_hidden(self, hidden: set[int]) -> None:
+        self._hidden = set(hidden)
+        if not self._hidden:
+            self._show_hidden = False
+        self._apply_filter(self._search.text())
+
+    def _tile_menu(self, index: int) -> None:
+        menu = QMenu(self)
+        menu.addAction("Odepnij od paska" if index in self._pinned else "Przypnij do paska",
+                       lambda: self.pinToggled.emit(index))
+        menu.addAction("Pokaż w menu" if index in self._hidden else "Ukryj w menu (nie używam)",
+                       lambda: self.hiddenToggled.emit(index))
+        from PySide6.QtGui import QCursor
+        menu.exec(QCursor.pos())
+
+    def _toggle_show_hidden(self) -> None:
+        self._show_hidden = not self._show_hidden
+        self._apply_filter(self._search.text())
+
     def set_current(self, index: int) -> None:
         self._current = index
         self.refresh_info()
@@ -338,6 +380,7 @@ class HubOverlay(QWidget):
     # ------------------------------------------------------------------
     def open_hub(self) -> None:
         self.setGeometry(self._host.rect())
+        self._show_hidden = False
         self._search.clear()
         self._apply_filter("")
         self.raise_()
@@ -356,11 +399,29 @@ class HubOverlay(QWidget):
         for label, tiles, grid_host in self._section_labels:
             visible = 0
             for tile in tiles:
-                show = not needle or needle in _fold(tile.label)
+                hidden = tile.index in self._hidden
+                # ukryte: widoczne przy szukaniu albo po kliknieciu „Pokaz ukryte”
+                show = (needle in _fold(tile.label)) if needle else (not hidden or self._show_hidden)
                 tile.setVisible(show)
+                tile.set_hidden_look(hidden)
                 visible += show
             label.setVisible(visible > 0)
             grid_host.setVisible(visible > 0)
+            # widoczne kafelki ukladamy od nowa - bez dziur po ukrytych/odfiltrowanych
+            grid = grid_host.layout()
+            for tile in tiles:
+                grid.removeWidget(tile)
+            n_vis = 0
+            for tile in tiles:
+                if not tile.isHidden():
+                    grid.addWidget(tile, n_vis // HUB_COLUMNS, n_vis % HUB_COLUMNS)
+                    n_vis += 1
+                else:
+                    grid.addWidget(tile, 99, 0)    # poza widokiem (i tak niewidoczny)
+        n = len(self._hidden)
+        self._hidden_btn.setVisible(n > 0 and not needle)
+        self._hidden_btn.setText(("▾ Schowaj ukryte moduły" if self._show_hidden
+                                  else f"▸ Pokaż ukryte moduły ({n})") if n else "")
 
     def _open_first(self) -> None:
         for tile in self._tiles:
@@ -408,6 +469,7 @@ class GameNav(QFrame):
         self._names: dict[int, str] = {}        # indeks -> klucz zapisu (nazwa zakladki)
         self._groups: list[tuple[str, list[tuple[int, str, str]]]] = []
         self._pinned: list[int] = []            # przypiete przez uzytkownika - stala kolejnosc, bez limitu
+        self._hidden: set[int] = set()          # moduly ukryte w menu glownym (nadal dostepne przez szukanie)
         self._recent: list[int] = []            # ostatnio uzywane (nieprzypiete) - krotka, samoczyszczaca sie lista
         self._recency: dict[int, int] = {}
         self._tick = 0
@@ -479,12 +541,13 @@ class GameNav(QFrame):
         self._overlay = HubOverlay(host)
         self._overlay.navigate.connect(self.navigate)
         self._overlay.pinToggled.connect(self._toggle_pin)
+        self._overlay.hiddenToggled.connect(self._toggle_hidden)
         QShortcut(QKeySequence("Ctrl+Space"), host, activated=self.open_hub)
 
     def open_hub(self) -> None:
         if self._overlay is None:
             return
-        self._overlay.build(self._groups, set(self._pinned), self._current)
+        self._overlay.build(self._groups, set(self._pinned), self._current, self._hidden)
         self._overlay.set_info(self._badge_info)
         self._overlay.open_hub()
 
@@ -568,6 +631,12 @@ class GameNav(QFrame):
         if self._overlay is not None:
             self._overlay.set_pinned(set(self._pinned))
         self._rebuild_slots()
+        self._save_state()
+
+    def _toggle_hidden(self, index: int) -> None:
+        self._hidden ^= {index}
+        if self._overlay is not None:
+            self._overlay.set_hidden(self._hidden)
         self._save_state()
 
     def _make_button(self, index: int, pinned: bool) -> _DockButton:
@@ -674,6 +743,29 @@ class GameNav(QFrame):
                 self._slots_lay.addWidget(btn, 0, Qt.AlignHCenter)
                 self._buttons[index] = btn
         self._restyle_glow()
+        QTimer.singleShot(0, self._fit_slots)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit_slots()
+
+    def _fit_slots(self) -> None:
+        """Gdy przypietych modulow jest wiecej, niz miesci pasek, przyciski robia sie nizsze
+        (do 34 px) zamiast chowac sie pod krawedzia okna."""
+        buttons = [b for b in self._buttons.values()]
+        if not buttons:
+            return
+        avail = self._scroll.viewport().height() - 8 - 9 * (1 if self._pinned and self._recent else 0)
+        n = len(buttons)
+        spacing = 8
+        h = (avail - spacing * (n - 1)) // n
+        if h < 54:
+            spacing = 4
+            h = (avail - spacing * (n - 1)) // n
+        h = max(34, min(54, h))
+        self._slots_lay.setSpacing(spacing)
+        for b in buttons:
+            b.setFixedHeight(h)
 
     def _restyle_glow(self) -> None:
         for index, btn in self._buttons.items():
@@ -698,6 +790,9 @@ class GameNav(QFrame):
             return [value] if isinstance(value, str) else (list(value) if value else None)
 
         pinned, recent = read("nav_pinned"), read("nav_recent")
+        hidden = read("nav_hidden")
+        if hidden is not None:
+            self._hidden = {by_name[n] for n in hidden if n in by_name}
         if pinned is not None:
             self._pinned = [by_name[n] for n in pinned if n in by_name]
         elif not self._pinned:
@@ -711,3 +806,4 @@ class GameNav(QFrame):
         settings = QSettings("PIESEL", "MainWindow")
         settings.setValue("nav_pinned", [self._names[i] for i in self._pinned if i in self._names] or [""])
         settings.setValue("nav_recent", [self._names[i] for i in self._recent if i in self._names] or [""])
+        settings.setValue("nav_hidden", [self._names[i] for i in sorted(self._hidden) if i in self._names] or [""])

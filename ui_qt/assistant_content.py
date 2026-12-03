@@ -38,7 +38,7 @@ EVENT_LABELS = {
 DEFAULT_ENTRIES: list[dict] = [
     # --- cykliczne wskazówki ---
     {"kind": "tip", "text": "Ctrl+Shift+P otwiera paletę poleceń — wpisz kilka liter i przejdziesz gdziekolwiek w programie."},
-    {"kind": "tip", "text": "Usunąłeś coś przez pomyłkę? Ctrl+Alt+Z cofa ostatnie usunięcie."},
+    {"kind": "tip", "text": "Usunąłeś coś przez pomyłkę? Ctrl+Z cofa ostatnie usunięcie."},
     {"kind": "tip", "text": "Ctrl+Enter zatwierdza każde okno — nie musisz sięgać po mysz."},
     {"kind": "tip", "text": "Prawy przycisk myszy na fakturze pozwala od razu przejść do klienta albo do należności."},
     {"kind": "tip", "text": "Ctrl+Shift+E zapisuje widok, który właśnie oglądasz, do pliku CSV."},
@@ -80,7 +80,7 @@ DEFAULT_ENTRIES_V2: list[dict] = [
     {"kind": "tip", "text": "W „Co dziś do zrobienia” kliknięcie pozycji otwiera od razu listę z właściwym filtrem."},
     {"kind": "tip", "text": "W sprzedaży i magazynie sortujesz tabelę kliknięciem w nagłówek kolumny, a program to zapamięta."},
     {"kind": "tip", "text": "Ctrl+Shift+E zapisuje to, co masz na ekranie, do CSV — razem z aktualnym filtrem."},
-    {"kind": "tip", "text": "Pamiętaj: w tym programie Ctrl+Z to „Nowy zakup”, a cofanie usunięcia to Ctrl+Alt+Z."},
+    {"kind": "tip", "text": "Nowy zakup dodasz skrótem Ctrl+Shift+N, a Ctrl+Z cofa ostatnie usunięcie."},
     # --- ciekawostki ---
     {"kind": "fun", "text": "Księgowość podwójną opisał w 1494 r. włoski mnich Luca Pacioli. Jego zasady działają do dziś. 📚"},
     {"kind": "fun", "text": "FIFO — „pierwsze weszło, pierwsze wyszło”. Tak właśnie wyceniam zużycie materiałów z najstarszych partii."},

@@ -72,11 +72,11 @@ Sam build bez zmiany wersji: `build.bat`.
 | Ctrl+N | nowa sprzedaż |
 | Ctrl+K | nowy klient |
 | Ctrl+M | nowy materiał/produkt |
-| Ctrl+Z | nowy zakup |
+| Ctrl+Shift+N | nowy zakup |
 | Ctrl+P | nowa produkcja |
 | Ctrl+Alt+P | produkcja zbiorcza |
 | Ctrl+Shift+M | kalkulator odzysku miedzi |
-| Ctrl+Alt+Z | cofnij ostatnie usunięcie |
+| Ctrl+Z | cofnij ostatnie usunięcie |
 | Ctrl+B | kopia zapasowa |
 | Ctrl+R | raporty |
 | Ctrl+Shift+E | eksport bieżącego widoku do CSV |

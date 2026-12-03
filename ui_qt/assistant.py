@@ -459,12 +459,14 @@ class AssistantWidget(QWidget):
 
     COMPACT_SCALE = 0.6
 
+    # Klucz "compact_v2" (zamiast "compact"): domyslnie mniejsza postac takze u osob,
+    # ktore maja juz zapisane stare ustawienie - mozna to wylaczyc w menu asystentki.
     def compact_on(self) -> bool:
-        return self._settings.value("compact", False, type=bool)
+        return self._settings.value("compact_v2", True, type=bool)
 
     def set_compact(self, value: bool) -> None:
         """Mniejsza postac - mniej zaslania tresc programu."""
-        self._settings.setValue("compact", bool(value))
+        self._settings.setValue("compact_v2", bool(value))
         self._pixmaps.clear()
         self._sheets.clear()
         self._set_state(self._state)
