@@ -39,14 +39,19 @@ class SaleCost:
 
     @property
     def is_estimated(self) -> bool:
-        return self.estimated_qty > EPS
+        return self.estimated_qty - self.unknown_qty > EPS
+
+    @property
+    def zero_cost(self) -> bool:
+        """Towar bez zakupu i bez receptury - koszt przyjety jako 0 (marza 100%)."""
+        return self.unknown_qty > EPS
 
     @property
     def status(self) -> str:
-        """ok = koszt w calosci z partii; est = czesc oszacowana; unknown = brak ceny zakupu."""
-        if self.unknown_qty > EPS:
-            return "unknown"
-        return "est" if self.estimated_qty > EPS else "ok"
+        """ok = koszt znany (z partii) albo przyjety jako 0, gdy towar nie ma ani zakupu, ani receptury
+        (decyzja uzytkownika: sa produkty z marza 100%); est = czesc kosztu oszacowana z receptury
+        albo sredniej ceny zakupu. Statusu "unknown" juz nie ma - brak kosztu liczy sie jak 0."""
+        return "est" if self.is_estimated else "ok"
 
 
 @dataclass
@@ -98,8 +103,8 @@ def standard_costs(avg_cost: dict[int, float],
                    recipes: dict[int, list[tuple[int, float, float]]]) -> dict[int, float]:
     """Koszt jednostkowy "zastepczy" kazdej pozycji: srednia cena zakupu, a dla pozycji nigdy
     niekupowanych - suma materialow z receptury (material * ilosc * (1 + odpad%)), rekurencyjnie.
-    Pozycja trafia do wyniku tylko, gdy da sie policzyc koszt WSZYSTKICH skladnikow - inaczej
-    zanizony koszt dalby falszywie wysoka marze."""
+    Skladnik bez ceny (ani zakupu, ani receptury) liczy sie jako 0 - tak jak sprzedaz takiego
+    towaru (koszt 0 = marza 100%). Pozostale skladniki receptury i tak wchodza w koszt."""
     out: dict[int, float] = dict(avg_cost)
 
     def calc(item_id: int, seen: frozenset) -> float | None:
@@ -111,9 +116,7 @@ def standard_costs(avg_cost: dict[int, float],
         total = 0.0
         for material_id, qty, waste in lines:
             c = calc(material_id, seen | {item_id})
-            if c is None:
-                return None
-            total += c * qty * (1 + waste / 100)
+            total += (c or 0.0) * qty * (1 + waste / 100)
         out[item_id] = total
         return total
 

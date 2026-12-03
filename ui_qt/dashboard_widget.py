@@ -356,11 +356,11 @@ class DashboardWidget(QWidget):
         self._fin[3].set_value(("~" if ov.margin_estimated else "") + _money(ov.margin_year))
         detail = f"{fmt_pct(ov.margin_year_pct)} przychodu" if ov.margin_year_pct is not None else "brak danych"
         if ov.margin_unknown_lines:
-            detail += f" · bez {ov.margin_unknown_lines} poz. o nieznanym koszcie"
+            detail += f" · {ov.margin_unknown_lines} poz. z kosztem 0"
         self._fin[3].set_detail(detail,
                                 "Marża = przychód − koszt sprzedanego towaru (FIFO). Koszt produkcji własnej liczony jest "
                                 "ze zleceń produkcyjnych, a gdy ich brak - z receptury. ~ oznacza, że część kosztu "
-                                "jest szacowana. Pozycje bez zakupu i bez receptury są pomijane.")
+                                "jest szacowana. Towar bez zakupu i bez receptury ma koszt 0 (marża 100%).")
         self._fin[3].set_color("#7c3aed" if ov.margin_year >= 0 else "#dc2626")
 
         notes = []
@@ -370,9 +370,6 @@ class DashboardWidget(QWidget):
             notes.append(f"zobowiązania po terminie: {ov.payable_overdue_count} ({_money(ov.payable_overdue)})")
         if ov.late_orders:
             notes.append(f"zamówienia klientów po terminie realizacji: {ov.late_orders}")
-        if ov.margin_unknown_lines:
-            notes.append(f"pozycje sprzedaży bez kosztu - brak zakupu i receptury, pominięte w marży: "
-                         f"{ov.margin_unknown_lines} (dodaj recepturę albo zakup, żeby je policzyć)")
         self._fin_note.setText("⚠ " + "; ".join(notes) + "." if notes else "")
         self._fin_note.setVisible(bool(notes))
 

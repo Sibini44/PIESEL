@@ -937,11 +937,7 @@ class Brain(SkillsMixin):
             self.ctx["item"] = (item[1], item[2])
         if not sales:
             return Answer(f"Brak sprzedaży {label}" + (f" dla {item[2]}" if item else "") + ", więc nie policzę marży.", "talk", actions=[("tab", "rentownosc")])
-        unknown = [x for x in sales if x.status == "unknown"]
-        sales = [x for x in sales if x.status != "unknown"]
-        if not sales:
-            return Answer(f"Nie znam kosztu żadnej sprzedaży {label}" + (f" dla {item[2]}" if item else "") +
-                          " (brak zakupu i receptury), więc nie policzę marży.", "talk", actions=[("tab", "receptury")])
+        zero = [x for x in sales if x.zero_cost]
         rev, cost = sum(x.revenue for x in sales), sum(x.cost for x in sales)
         mar = rev - cost
         pct = mar / rev * 100 if rev else 0
@@ -960,9 +956,9 @@ class Brain(SkillsMixin):
                 lines.append("Na minusie: " + ", ".join(f"{n} ({f(m)})" for n, m in neg[:3]) + ".")
         if any(x.status == "est" for x in sales):
             lines.append("Część kosztów jest szacowana (z receptury albo średniej ceny zakupu).")
-        if unknown:
-            lines.append(f"Pominąłem {len(unknown)} poz. sprzedaży bez kosztu (brak zakupu i receptury), np. "
-                         + ", ".join(sorted({x.product_name for x in unknown})[:3]) + ".")
+        if zero:
+            lines.append(f"Koszt 0 (brak zakupu i receptury): " + ", ".join(sorted({x.product_name for x in zero})[:3])
+                         + ("…" if len({x.product_name for x in zero}) > 3 else "") + ".")
         text = head + ("\n" + "\n".join(lines) if lines else "")
         bad = mar < 0 or any(m < -0.005 for _r, m in by.values())
         return Answer(P.wrap("worry" if bad else "cheer" if mar > 0 else "found", text), "worry" if bad else "happy" if mar > 0 else "talk",

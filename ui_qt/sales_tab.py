@@ -37,7 +37,7 @@ _STATUS_RANK = {"ok": 0, "est": 1, "unknown": 2}
 
 
 def fmt_cost(cost: float, status: str) -> str:
-    """Koszt FIFO: '~' gdy czesc oszacowana, '—' gdy brak ceny zakupu."""
+    """Koszt FIFO: '~' gdy czesc oszacowana (towar bez zakupu i receptury ma koszt 0)."""
     if status == "unknown":
         return "—"
     return ("~" if status == "est" else "") + fmt_currency(cost)
@@ -536,7 +536,7 @@ class SalesView(QWidget):
         if unknown:
             text += f"   ·   bez kosztu: {unknown} fakt."
         self._summary.setToolTip("Marża = przychód − koszt sprzedanego towaru (FIFO, produkcja własna z receptury). "
-                                 "~ = część kosztu szacowana. Faktury z towarem bez zakupu i receptury są pominięte.")
+                                 "~ = część kosztu szacowana. Towar bez zakupu i receptury ma koszt 0 (marża 100%).")
         self._summary.setText(text)
 
     # ------------------------------------------------------------------

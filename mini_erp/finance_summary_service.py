@@ -35,7 +35,7 @@ class Overview:
     payable_overdue_count: int = 0
     margin_year: float = 0.0
     margin_year_pct: float | None = None
-    margin_unknown_lines: int = 0
+    margin_unknown_lines: int = 0       # pozycje bez zakupu i receptury - liczone z kosztem 0
     margin_estimated: bool = False      # czesc kosztu szacowana (koszt z receptury / sredniej ceny)
     stock_value_fifo: float = 0.0
     late_orders: int = 0
@@ -69,7 +69,7 @@ class FinanceSummaryService:
         out = {m: 0.0 for m in months}
         for s in sale_costs:
             key = s.date[:7]
-            if key in out and s.status != "unknown":
+            if key in out:
                 out[key] += s.margin
         return [out[m] for m in months]
 
@@ -115,12 +115,11 @@ class FinanceSummaryService:
 
         result = self._costing.compute()
         year_sales = [s for s in result.sales if s.date[:4] == str(today.year)]
-        known = [s for s in year_sales if s.status != "unknown"]
-        known_revenue = sum(s.revenue for s in known)
-        out.margin_year = known_revenue - sum(s.cost for s in known)
-        out.margin_year_pct = out.margin_year / known_revenue * 100 if known_revenue else None
-        out.margin_unknown_lines = len(year_sales) - len(known)
-        out.margin_estimated = any(s.status == "est" for s in known)
+        revenue = sum(s.revenue for s in year_sales)
+        out.margin_year = revenue - sum(s.cost for s in year_sales)
+        out.margin_year_pct = out.margin_year / revenue * 100 if revenue else None
+        out.margin_unknown_lines = sum(1 for s in year_sales if s.zero_cost)    # koszt przyjety jako 0
+        out.margin_estimated = any(s.status == "est" for s in year_sales)
 
         with connect() as conn:
             stock = conn.execute(

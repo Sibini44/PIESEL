@@ -106,7 +106,7 @@ class GoalsService:
                     g.value = revenue - self._period_sum(
                         conn, "SELECT SUM(total) FROM purchases WHERE date(created_at) BETWEEN ? AND ?", g)
         if g.goal_type == MARGIN:
-            rows = [s for s in sales_costs if g.date_from <= s.date <= g.date_to and not s.unknown_qty]
+            rows = [s for s in sales_costs if g.date_from <= s.date <= g.date_to]
             revenue = sum(s.revenue for s in rows)
             g.value = (revenue - sum(s.cost for s in rows)) / revenue * 100 if revenue else 0.0
         elif g.goal_type == OVERDUE:

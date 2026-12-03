@@ -67,15 +67,16 @@ def test_zlecenie_produkcyjne_daje_koszt_fifo(svc):
     assert s.cost == pytest.approx(10) and s.status == "ok"
 
 
-def test_bez_receptury_i_zakupow_koszt_nieznany(svc):
+def test_bez_receptury_i_zakupow_koszt_zero(svc):
     _prod, _purch, item, sell, sale_costs = svc
     gra = item("Gra", "P9", PRODUCT, stock=5)
     sell(gra, 1, 50)
     s = sale_costs()[0]
-    assert s.cost == 0 and s.status == "unknown"
+    assert s.cost == 0 and s.status == "ok" and s.zero_cost        # marza 100%
+    assert s.margin == pytest.approx(50)
 
 
-def test_niepelna_receptura_nie_zanizaja_kosztu(svc):
+def test_skladnik_bez_ceny_liczony_jako_zero(svc):
     prod, purch, item, sell, sale_costs = svc
     drewno = item("Drewno", "M1", MATERIAL)
     purch.create_purchase(supplier="Tartak", item_id=drewno.id, quantity=10, unit_cost=5, note="")
@@ -84,4 +85,5 @@ def test_niepelna_receptura_nie_zanizaja_kosztu(svc):
     prod.add_recipe_line(product_id=budka.id, material_id=drewno.id, quantity_per_unit=2)
     prod.add_recipe_line(product_id=budka.id, material_id=farba.id, quantity_per_unit=1)
     sell(budka, 1, 30)
-    assert sale_costs()[0].status == "unknown"               # lepiej "nie wiem" niz zanizony koszt
+    s = sale_costs()[0]
+    assert s.cost == pytest.approx(10) and not s.zero_cost      # drewno 2*5, farba bez ceny = 0

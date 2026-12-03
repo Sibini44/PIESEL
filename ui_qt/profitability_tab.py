@@ -58,25 +58,15 @@ class GroupRow:
     cost: float = 0.0
     lines: int = 0
     estimated: int = 0      # pozycje z kosztem czesciowo szacowanym
-    unknown: int = 0        # pozycje bez ceny zakupu - pomijamy je w marzy (nie znamy kosztu)
-    unknown_revenue: float = 0.0
-
-    @property
-    def known_revenue(self) -> float:
-        return self.revenue - self.unknown_revenue
+    zero_cost: int = 0      # pozycje bez zakupu i receptury - koszt 0 (marza 100%)
 
     @property
     def margin(self) -> float:
-        """Marza tylko z pozycji ze znanym kosztem."""
-        return self.known_revenue - self.cost
-
-    @property
-    def margin_known(self) -> bool:
-        return self.known_revenue > 0 or not self.unknown
+        return self.revenue - self.cost
 
     @property
     def margin_pct(self) -> float | None:
-        return self.margin / self.known_revenue * 100 if self.known_revenue else None
+        return self.margin / self.revenue * 100 if self.revenue else None
 
 
 def group_sales(sales: Sequence, mode: int) -> list[GroupRow]:
@@ -96,9 +86,8 @@ def group_sales(sales: Sequence, mode: int) -> list[GroupRow]:
         row.lines += 1
         if s.status == "est":
             row.estimated += 1
-        elif s.status == "unknown":
-            row.unknown += 1
-            row.unknown_revenue += s.revenue
+        if s.zero_cost:
+            row.zero_cost += 1
     return list(groups.values())
 
 
@@ -108,7 +97,7 @@ COLUMNS = [
     Column("Ilość",     lambda g: fmt_qty(g.quantity)),
     Column("Przychód",  lambda g: fmt_currency(g.revenue)),
     Column("Koszt FIFO", lambda g: fmt_currency(g.cost)),
-    Column("Marża",     lambda g: fmt_currency(g.margin) if g.margin_known else "—"),
+    Column("Marża",     lambda g: fmt_currency(g.margin)),
     Column("Marża %",   lambda g: fmt_pct(g.margin_pct) if g.margin_pct is not None else "—"),
     Column("Uwagi",     lambda g: _note(g)),
 ]
@@ -123,8 +112,8 @@ KEYS = {
 
 def _note(g: GroupRow) -> str:
     parts = []
-    if g.unknown:
-        parts.append(f"{g.unknown} poz. bez ceny zakupu (poza marżą)")
+    if g.zero_cost:
+        parts.append(f"{g.zero_cost} poz. z kosztem 0")
     if g.estimated:
         parts.append(f"{g.estimated} poz. szacowane")
     return ", ".join(parts)
@@ -138,12 +127,12 @@ class ProfitModel(ListTableModel):
         if role == Qt.TextAlignmentRole and col in NUMERIC:
             return RIGHT
         if role == Qt.ForegroundRole:
-            if col in (C_MARGIN, C_PCT) and row.margin_known:
+            if col in (C_MARGIN, C_PCT):
                 if row.margin > 0:
                     return QColor(POS_COLOR)
                 if row.margin < 0:
                     return QColor(NEG_COLOR)
-            if col == 7 and (row.unknown or row.estimated):
+            if col == 7 and row.estimated:
                 return QColor(WARN_COLOR)
         if role == Qt.FontRole and col in (C_MARGIN, C_PCT):
             font = QFont()
@@ -236,28 +225,24 @@ class ProfitabilityView(QWidget):
         self.model.set_rows(group_sales(shown, self._group.currentIndex()))
 
         revenue = sum(s.revenue for s in shown)
-        known = [s for s in shown if s.status != "unknown"]
-        known_revenue = sum(s.revenue for s in known)
-        cost = sum(s.cost for s in known)
-        margin = known_revenue - cost
+        cost = sum(s.cost for s in shown)
+        margin = revenue - cost
         self._set_card("revenue", fmt_currency(revenue), None)
         self._set_card("cost", fmt_currency(cost), None)
         color = POS_COLOR if margin > 0 else NEG_COLOR if margin < 0 else None
         self._set_card("margin", fmt_currency(margin), color)
-        self._set_card("pct", fmt_pct(margin / known_revenue * 100) if known_revenue else "—",
-                       color if known_revenue else None)
+        self._set_card("pct", fmt_pct(margin / revenue * 100) if revenue else "—",
+                       color if revenue else None)
 
-        unknown = sum(1 for s in shown if s.status == "unknown")
+        zero = sum(1 for s in shown if s.zero_cost)
         est = sum(1 for s in shown if s.status == "est")
-        notes = []
-        if unknown:
-            notes.append(f"{unknown} poz. sprzedaży bez ceny zakupu pominięto w koszcie i marży "
-                         f"(przychód {fmt_currency(revenue - known_revenue)})")
+        text = "Koszt liczony metodą FIFO: sprzedaż zdejmuje najstarsze partie z zakupów i produkcji."
+        if zero:
+            text += f" {zero} poz. bez zakupu i receptury liczone z kosztem 0 (marża 100%)."
         if est:
-            notes.append(f"{est} poz. z kosztem częściowo szacowanym średnią ceną zakupu")
-        self._note.setText("⚠ " + "; ".join(notes) + "." if notes else
-                           "Koszt liczony metodą FIFO: sprzedaż zdejmuje najstarsze partie z zakupów i produkcji.")
-        self._note.setStyleSheet(f"color:{WARN_COLOR};" if notes else "")
+            text = f"⚠ {est} poz. z kosztem częściowo szacowanym średnią ceną zakupu. " + text
+        self._note.setText(text)
+        self._note.setStyleSheet(f"color:{WARN_COLOR};" if est else "")
 
     def _set_card(self, key: str, text: str, color: str | None) -> None:
         self._cards[key].setStyleSheet("font-size:18px;font-weight:700;" + (f"color:{color};" if color else ""))

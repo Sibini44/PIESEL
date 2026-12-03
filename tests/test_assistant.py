@@ -131,10 +131,10 @@ def test_sprzedaz_jednego_towaru(shop):
     assert "Karmnik" in a.text and "120,00" in a.text and "170,00" not in a.text
 
 
-def test_marza_pomija_sprzedaz_bez_kosztu(shop):
-    # Karmnik nie ma zakupu ani receptury -> nieznany koszt, pomijany; Budka liczona z receptury (drewno bez ceny -> tez nieznana)
+def test_marza_liczy_sprzedaz_bez_kosztu_jako_zero(shop):
+    # towar bez zakupu i receptury ma koszt 0 - wchodzi do marzy (100%), a asystentka o tym mowi
     a = ab.Brain().ask("jaki mam zysk")
-    assert "100%" not in a.text or "Pominąłem" in a.text
+    assert "Pominąłem" not in a.text and "nie policzę" not in a.text
 
 
 def test_co_sie_konczy_uwzglednia_minimum(shop):

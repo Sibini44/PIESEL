@@ -192,12 +192,12 @@ class SkillsMixin:
             with connect() as conn:
                 zero = conn.execute("SELECT DISTINCT i.name FROM purchases p JOIN items i ON i.id=p.item_id "
                                     "WHERE p.unit_cost <= 0 ORDER BY i.name LIMIT 4").fetchall()
-            lines = ["Marża liczy się tylko ze sprzedaży, której koszt znam (z zakupu, produkcji albo receptury)."]
+            lines = ["Koszt biorę z zakupu, produkcji albo receptury. Towar bez żadnego z nich ma koszt 0, czyli marżę 100%."]
             if ov is not None and ov.margin_unknown_lines:
-                lines.append(f"{ov.margin_unknown_lines} poz. sprzedaży w tym roku nie ma żadnego kosztu (brak zakupu i receptury) — pomijam je.")
+                lines.append(f"{ov.margin_unknown_lines} poz. sprzedaży w tym roku nie ma zakupu ani receptury — liczę je z kosztem 0, czyli marżą 100%.")
             if zero:
                 lines.append("Zakupy za 0 zł dają koszt 0, więc marża wychodzi ~100%: " + ", ".join(r["name"] for r in zero) + ".")
-            lines.append("Pomoże: wpisać prawdziwe ceny zakupu albo dodać receptury produktom z własnej produkcji.")
+            lines.append("Jeśli któryś towar jednak ma koszt — wpisz cenę zakupu albo dodaj recepturę.")
             return Answer("\n".join(lines), "talk", actions=[("tab", "zdrowie"), ("tab", "receptury")]), "explain"
         return None
 
@@ -230,7 +230,7 @@ class SkillsMixin:
         lines = [f"Ten miesiąc: {f(m_now)} sprzedaży (poprzedni: {f(m_prev)}).", f"Od początku roku: {f(y_now)}."]
         if ov is not None:
             lines.append(f"Marża w roku: {'~' if ov.margin_estimated else ''}{f(ov.margin_year)}"
-                         + (f" (bez {ov.margin_unknown_lines} poz. o nieznanym koszcie)" if ov.margin_unknown_lines else "") + ".")
+                         + (f" ({ov.margin_unknown_lines} poz. z kosztem 0)" if ov.margin_unknown_lines else "") + ".")
             lines.append(f"Należności: {f(ov.receivable_total)}" + (f", po terminie {f(ov.receivable_overdue)}" if ov.receivable_overdue > EPS else "")
                          + f" · zobowiązania: {f(ov.payable_total)}.")
             lines.append(f"Magazyn wart {f(ov.stock_value_fifo)} (FIFO).")
