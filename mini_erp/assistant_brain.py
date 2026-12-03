@@ -145,7 +145,7 @@ INTENTS: dict[str, list[tuple[str, float]]] = {
     "orders": [("zamowien", 3)],
     "health": [("zdrow", 3), ("bled", 3), ("spojn", 3), ("integral", 3), ("poprawic", 2), ("dane", 1)],
     "production": [("wyprodukow", 3.5), ("produkcj", 2.5), ("wytworz", 1.5)],
-    "recipe": [("receptur", 3.5), ("skladaj", 3), ("skladnik", 3), ("skladzie", 3), ("rozpisk", 3)],
+    "recipe": [("receptur", 3.5), ("przepis", 3.5), ("skladaj", 3), ("skladnik", 3), ("skladzie", 3), ("rozpisk", 3)],
     "profit": [("marz", 3), ("zysk", 3), ("oplacal", 3), ("rentown", 3), ("traci", 2.5), ("nierentown", 3)],
     "open": [("otworz", 3), ("przejdz", 3), ("idz", 3), ("pokaz", 1), ("wyswietl", 2), ("zabierz", 3), ("wejdz", 3)],
 }
@@ -154,6 +154,40 @@ sie by bym bys byl byla kto komu kogo czego czym kiedy gdzie ktory ktora ktore t
 pokaz powiedz podaj daj sprawdz klient klienta klienci produkt produktu towar towaru pozycja nazwa faktur faktura faktury
 dzis dzisiaj wczoraj tydzien tygodniu miesiac miesiacu rok roku ostatni ostatnio zeszly zeszlym poprzedni biezacy tym
 wszystko wszystkie wszystkich razem lacznie lacznie""".split())
+
+# Nazwy miesiecy po fold() - dokladne formy tam, gdzie krotki rdzen myli sie z innym slowem (marzec / marza)
+_MONTH_EXACT = {1: (), 2: ("luty", "lutego", "lutym"), 3: ("marzec", "marca", "marcu"), 5: ("maj", "maja", "maju")}
+_MONTH_PREFIX = {1: ("stycz",), 4: ("kwie",), 6: ("czerw",), 7: ("lipc", "lipiec"), 8: ("sierp",), 9: ("wrzes",),
+                 10: ("pazdzier",), 11: ("listopad",), 12: ("grudz", "grudn")}
+MONTH_LOC = {1: "styczniu", 2: "lutym", 3: "marcu", 4: "kwietniu", 5: "maju", 6: "czerwcu", 7: "lipcu", 8: "sierpniu",
+             9: "wrześniu", 10: "październiku", 11: "listopadzie", 12: "grudniu"}
+
+
+def _month_in(q: list[str]) -> int | None:
+    for t in q:
+        for m, forms in _MONTH_EXACT.items():
+            if t in forms:
+                return m
+        for m, prefixes in _MONTH_PREFIX.items():
+            if t.startswith(prefixes):
+                return m
+    return None
+
+
+def _year_in(q: list[str]) -> int | None:
+    return next((int(t) for t in q if re.fullmatch(r"20\d\d", t)), None)
+
+
+def _explicit_period(q: list[str]) -> bool:
+    return (any(t in ("dzis", "dzisiaj", "wczoraj") or t.startswith(("tygod", "miesi", "rok", "zeszl", "poprzedn", "ubieg"))
+                for t in q) or _month_in(q) is not None or _year_in(q) is not None)
+
+
+def _is_general(q: list[str]) -> bool:
+    """Pytanie o wszystko ("kto wisi", "co sie konczy", "dluznicy") - nie doklejamy klienta/towaru z poprzedniego pytania."""
+    return any(t in ("kto", "co", "czego", "jakie", "ktore", "ktorzy") or
+               t.startswith(("wszyst", "dluznic", "dluznik", "lista", "najwiec", "najstar", "najdluz")) for t in q)
+
 
 SUGGESTIONS = ["Co dziś do zrobienia?", "Kto najwięcej wisi?", "Ile sprzedałem w tym miesiącu?", "Na czym najwięcej zarabiam?", "Co skończy się najszybciej?",
                "Co mnie czeka w tym tygodniu?", "Czy w danych są błędy?"]
@@ -314,7 +348,7 @@ class Brain:
         low = False
         if force:
             intent, score = ("" if force == "other" else force), 3.0
-        elif prob >= MODEL_CONF:
+        elif prob >= MODEL_CONF and not (label == "other" and kw_score >= 3):
             intent, score = ("" if label == "other" else label), 3.0
         elif kw_intent:
             intent, score = kw_intent, kw_score                     # model niepewny - reguly slow kluczowych
@@ -327,8 +361,7 @@ class Brain:
         if isinstance(ent, list):                                      # niejednoznaczne
             return Answer(self.persona.wrap("ambiguous", "Podaj dokładniejszą nazwę albo wybierz:"), "talk",
                           actions=[("ask", f"{text.strip()} {e[2]}", e[2]) for e in ent[:4]])
-        if not intent and not ent and self.last_intent in ("sales", "buy") and any(
-                t in ("dzis", "dzisiaj", "wczoraj") or t.startswith(("zeszl", "poprzedn", "tygod", "miesi", "rok")) for t in q):
+        if not intent and not ent and self.last_intent in ("sales", "buy") and _explicit_period(q):
             intent, score, low = self.last_intent, 2.0, False         # "a w zeszlym miesiacu?" po pytaniu o sprzedaz
         if low and not ent:                                            # nie wiem - pytam i uczę się z odpowiedzi
             return self._unsure(text, rank)
@@ -445,7 +478,7 @@ class Brain:
         if intent == "stock":
             if ent and ent[0] == "item":
                 return self._stock(ent)
-            if ent is None and "item" in self.ctx and score >= 1.5:
+            if ent is None and "item" in self.ctx and score >= 1.5 and not _is_general(q):
                 return self._stock(("item", *self.ctx["item"]), carry=True)
             if ent and ent[0] == "client":
                 return self._client_card(ent)
@@ -481,7 +514,7 @@ class Brain:
             return Answer(P.wrap("worry", f"Najstarsza zaległość: {i.invoice_number}\nKlient: {i.client_name}\n{f(i.balance)}, "
                                           f"{i.days_overdue} dni po terminie (termin {i.due_date})."), "worry",
                           actions=[("record", "naleznosci", i.invoice_number)])
-        if ent is None and "client" in self.ctx and not any(t.startswith(("kto", "wszyst", "najwiec")) for t in q):
+        if ent is None and "client" in self.ctx and not _is_general(q):
             ent = ("client", *self.ctx["client"])
         if ent and ent[0] == "client":
             self.ctx["client"] = (ent[1], ent[2])
@@ -547,7 +580,7 @@ class Brain:
         from mini_erp.forecast_service import ForecastService
         P = self.persona
         rows = ForecastService().rows()
-        if ent is None and "item" in self.ctx:
+        if ent is None and "item" in self.ctx and not _is_general(q):
             ent = ("item", *self.ctx["item"])
         if ent and ent[0] == "item":
             r = next((x for x in rows if x.item_id == ent[1]), None)
@@ -610,6 +643,13 @@ class Brain:
         if "wczoraj" in q:
             y = today - timedelta(days=1)
             return y, y, "wczoraj"
+        month, year = _month_in(q), _year_in(q)
+        if month:
+            y = year or (today.year if month <= today.month else today.year - 1)
+            end = (date(y + 1, 1, 1) if month == 12 else date(y, month + 1, 1)) - timedelta(days=1)
+            return date(y, month, 1), end, f"w {MONTH_LOC[month]} {y}"
+        if year:
+            return date(year, 1, 1), date(year, 12, 31), f"w {year} r."
         if any(t.startswith("tydzien") or t.startswith("tygod") for t in q):
             mon = today - timedelta(days=today.weekday())
             return (mon - timedelta(days=7), mon - timedelta(days=1), "w zeszłym tygodniu") if prev else (mon, today, "w tym tygodniu")
@@ -621,8 +661,31 @@ class Brain:
             return last_prev.replace(day=1), last_prev, "w zeszłym miesiącu"
         return first, today, "w tym miesiącu"
 
+    RANK_WORDS = ("najlep", "najwiec", "najczesc", "top", "ranking", "hit", "bestsel")
+
+    def _top_products(self, q: list[str]) -> Answer:
+        P, f = self.persona, self._fmt
+        if self._has_period(q):
+            s, e, label = self._period(q)
+        else:
+            s, e, label = date(date.today().year, 1, 1), date.today(), "od początku roku"
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT i.name, i.unit, SUM(s.quantity) AS qty, SUM(s.total) AS val FROM sales_net s "
+                "JOIN items i ON i.id = s.product_id WHERE date(s.created_at) BETWEEN ? AND ? "
+                "GROUP BY s.product_id HAVING SUM(s.total) > 0 ORDER BY val DESC LIMIT 5",
+                (s.isoformat(), e.isoformat())).fetchall()
+        if not rows:
+            return Answer(f"Brak sprzedaży {label}, więc nie ułożę rankingu.", "talk", actions=[("tab", "sprzedaz")])
+        lines = [f"{n}. {r['name']} — {f(float(r['val']))} ({_qty(round(float(r['qty']), 3))} {r['unit'] or ''})".rstrip()
+                 for n, r in enumerate(rows, 1)]
+        return Answer(P.wrap("found", f"Najlepiej sprzedające się produkty {label}:\n" + "\n".join(lines)),
+                      actions=[("tab", "sprzedaz")], chips=["a na czym najwięcej zarabiam?"])
+
     def _sum(self, q: list[str], what: str) -> Answer:
         P, f = self.persona, self._fmt
+        if what == "sales" and any(t.startswith(self.RANK_WORDS) for t in q):
+            return self._top_products(q)
         s, e, label = self._period(q)
         table, col = ("sales_net", "total") if what == "sales" else ("purchases", "total")
 
@@ -648,7 +711,7 @@ class Brain:
     # ----- produkcja, receptury, koszty, rentownosc
     @staticmethod
     def _has_period(q: list[str]) -> bool:
-        return any(t in ("dzis", "dzisiaj", "wczoraj") or t.startswith(("tygod", "miesi", "rok", "zeszl", "poprzedn")) for t in q)
+        return _explicit_period(q)
 
     def _pick_item(self, ent):
         if ent and ent[0] == "item":

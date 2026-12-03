@@ -35,7 +35,8 @@ echo   PIESEL ERP - pelne wydanie wersji %VER%
 echo ========================================
 echo.
 
-call build.bat
+REM Pelna sciezka: przy NoDefaultCurrentDirectoryInExePath=1 cmd nie szuka plikow w biezacym folderze
+call "%~dp0build.bat"
 
 if not exist "PIESEL_portable.zip" (
     echo BLAD: build.bat nie wyprodukowal PIESEL_portable.zip - sprawdz bledy powyzej

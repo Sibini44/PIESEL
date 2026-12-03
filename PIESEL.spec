@@ -38,7 +38,8 @@ def _stdlib_modules():
             continue
         mods.append(name)
         try:
-            mods += collect_submodules(name, filter=lambda n: ".test" not in n and ".idle" not in n)
+            mods += collect_submodules(name, filter=lambda n: ".test" not in n and ".idle" not in n
+                                               and not n.endswith("__main__"))
         except Exception:
             pass
     return mods

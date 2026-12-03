@@ -79,13 +79,15 @@ if errorlevel 1 (
     echo.
     echo   PIESEL_portable.zip
     echo.
-    echo   Rozpakuj gdziekolwiek (pendrive, folder na dysku, sieciowy
-    echo   dysk firmowy) i uruchom PIESEL.exe — zero instalacji,
+    echo   Rozpakuj gdziekolwiek ^(pendrive, folder na dysku, sieciowy
+    echo   dysk firmowy^) i uruchom PIESEL.exe - zero instalacji,
     echo   zero UAC, dane trzymane w podfolderze data\.
     echo.
 )
 
 REM --- Opcjonalnie: klasyczny instalator Inno Setup (rowniez bez UAC) ---
+REM Wersja dla instalatora - liczona POZA blokiem if, bo nawiasy w komendzie psuja blok ( ... )
+for /f "usebackq delims=" %%v in (`.venv\Scripts\python.exe tools\set_version.py`) do set APPVER=%%v
 set ISCC=""
 if exist "C:\Program Files (x86)\Inno Setup 6\iscc.exe" set ISCC="C:\Program Files (x86)\Inno Setup 6\iscc.exe"
 if exist "C:\Program Files\Inno Setup 6\iscc.exe"       set ISCC="C:\Program Files\Inno Setup 6\iscc.exe"
@@ -94,7 +96,6 @@ if not %ISCC%=="" (
     echo.
     echo Inno Setup wykryty - tworze rowniez opcjonalny instalator...
     if not exist "Output" mkdir Output
-    for /f "usebackq delims=" %%v in (`.venv\Scripts\python.exe -c "from mini_erp._version import __version__ as v; print(v)"`) do set APPVER=%%v
     %ISCC% /DAppVersion=!APPVER! installer.iss
     if not errorlevel 1 (
         echo Instalator (opcjonalny, rowniez bez UAC^): Output\PIESEL_Setup_*.exe
