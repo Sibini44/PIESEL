@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPixmapCache
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPixmapCache
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -32,6 +32,15 @@ from mini_erp.paths import get_app_dir, resolve_data_path
 from .formatters import fmt_qty_short
 
 EMPTY_ROLE = Qt.UserRole + 1      # kafelek pozycji z zerowym stanem (rysowany przygaszony)
+NAME_ROLE = Qt.UserRole + 2       # nazwa pozycji
+QTY_ROLE = Qt.UserRole + 3        # stan z jednostka, np. "496,5 kg"
+STATUS_ROLE = Qt.UserRole + 4     # "low" | "empty" | "ok" | "service"
+CHIP_ROLE = Qt.UserRole + 5       # tekst plakietki pod stanem
+
+_STATUS_COLORS = {                # (kolor obramowania/plakietki, kolor stanu)
+    "low": ("#dc2626", "#f87171"),
+    "empty": ("#6b7280", "#9ca3af"),
+}
 
 # Katalog na kopie zdjęć produktów, trzymany obok bazy/aplikacji
 # (portable build — nie odwołujemy się do oryginalnej ścieżki użytkownika).
@@ -74,14 +83,16 @@ def _make_placeholder_pixmap(item_type: str, label: str, size: QSize) -> QPixmap
     painter.setRenderHint(QPainter.Antialiasing)
 
     color = PLACEHOLDER_COLORS.get(item_type, PLACEHOLDER_FALLBACK_COLOR)
-    painter.setBrush(color)
+    bg = QColor(color)
+    bg.setAlpha(55)
+    painter.setBrush(bg)
     painter.setPen(Qt.NoPen)
-    painter.drawRoundedRect(pixmap.rect().adjusted(2, 2, -2, -2), 14, 14)
+    painter.drawRoundedRect(pixmap.rect().adjusted(2, 2, -2, -2), 16, 16)
 
     letter = (label.strip()[:1] or "?").upper()
-    painter.setPen(Qt.white)
+    painter.setPen(color.lighter(135))
     font = painter.font()
-    font.setPointSize(int(size.height() * 0.4))
+    font.setPixelSize(int(size.height() * 0.42))
     font.setBold(True)
     painter.setFont(font)
     painter.drawText(pixmap.rect(), Qt.AlignCenter, letter)
@@ -103,25 +114,36 @@ class _TileDelegate(QStyledItemDelegate):
     jawnie, więc jest odporny na to, co robi arkusz stylów.
     """
 
-    ICON_SIZE = QSize(128, 128)
-    TILE_SIZE = QSize(160, 210)
-    TOP_PADDING = 8
-    ICON_TEXT_GAP = 6
-    SIDE_PADDING = 6
+    ICON_SIZE = QSize(96, 96)
+    TILE_SIZE = QSize(172, 206)
+    MARGIN = 5          # odstep karty od krawedzi komorki siatki
+    PAD = 10
 
     def paint(self, painter, option, index) -> None:
         painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        pal = option.palette
+        status = index.data(STATUS_ROLE) or "ok"
+        selected = bool(option.state & QStyle.State_Selected)
+        hovered = bool(option.state & QStyle.State_MouseOver)
 
-        # Tło / zaznaczenie rysujemy standardowym stylem, żeby zachować motyw
-        # aplikacji (podświetlenie zaznaczonego kafelka itd.).
-        style = option.widget.style() if option.widget else QApplication.style()
-        style.drawPrimitive(QStyle.PE_PanelItemViewItem, option, painter, option.widget)
+        # --- karta ---
+        card = option.rect.adjusted(self.MARGIN, self.MARGIN, -self.MARGIN, -self.MARGIN)
+        bg = QColor(pal.base().color())
+        bg = bg.lighter(118) if bg.lightness() < 128 else bg.darker(103)
+        if status == "low":
+            border = QColor(_STATUS_COLORS["low"][0])
+        elif selected or hovered:
+            border = QColor(pal.highlight().color())
+        else:
+            border = QColor(pal.mid().color())
+        painter.setBrush(bg)
+        painter.setPen(QPen(border, 2 if (selected or status == "low") else 1))
+        painter.drawRoundedRect(card, 12, 12)
 
-        rect = option.rect
+        # --- obrazek ---
         icon = index.data(Qt.DecorationRole)
-
-        icon_area = QRect(rect.x(), rect.y() + self.TOP_PADDING,
-                           rect.width(), self.ICON_SIZE.height())
+        icon_area = QRect(card.x(), card.y() + self.PAD, card.width(), self.ICON_SIZE.height())
         if icon and not icon.isNull():
             pixmap = icon.pixmap(self.ICON_SIZE)
             px_rect = pixmap.rect()
@@ -131,20 +153,79 @@ class _TileDelegate(QStyledItemDelegate):
             painter.drawPixmap(px_rect, pixmap)
             painter.setOpacity(1.0)
 
-        text_top = icon_area.bottom() + self.ICON_TEXT_GAP
-        text_rect = QRect(
-            rect.x() + self.SIDE_PADDING,
-            text_top,
-            rect.width() - 2 * self.SIDE_PADDING,
-            rect.bottom() - text_top,
-        )
+        inner_x = card.x() + self.PAD
+        inner_w = card.width() - 2 * self.PAD
+        y = icon_area.bottom() + 8
+        text_color = pal.text().color()
+        muted = QColor(text_color)
+        muted.setAlpha(150)
 
-        brush = index.data(Qt.ForegroundRole)
-        painter.setPen(brush.color() if brush else option.palette.text().color())
-        painter.drawText(text_rect, Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
-                          index.data(Qt.DisplayRole) or "")
+        # --- nazwa (max 2 linie, z wielokropkiem) ---
+        font = QFont(option.font)
+        font.setBold(True)
+        painter.setFont(font)
+        fm = QFontMetrics(font)
+        name = index.data(NAME_ROLE) or ""
+        lines = self._wrap(fm, name, inner_w, 2)
+        painter.setPen(muted if status == "empty" else text_color)
+        for line in lines:
+            painter.drawText(QRect(inner_x, y, inner_w, fm.height()), Qt.AlignHCenter, line)
+            y += fm.height()
+        if len(lines) == 1:
+            y += fm.height() // 2
+
+        # --- stan ---
+        qty_font = QFont(option.font)
+        qty_font.setBold(True)
+        qty_font.setPixelSize(max(13, QFontMetrics(option.font).height()))
+        painter.setFont(qty_font)
+        qfm = QFontMetrics(qty_font)
+        qty_color = QColor(_STATUS_COLORS[status][1]) if status in _STATUS_COLORS else text_color
+        painter.setPen(qty_color)
+        y += 2
+        painter.drawText(QRect(inner_x, y, inner_w, qfm.height()), Qt.AlignHCenter,
+                         qfm.elidedText(index.data(QTY_ROLE) or "", Qt.ElideRight, inner_w))
+        y += qfm.height() + 4
+
+        # --- plakietka statusu ---
+        chip = index.data(CHIP_ROLE) or ""
+        if chip:
+            chip_font = QFont(option.font)
+            chip_font.setPixelSize(11)
+            chip_font.setBold(status in ("low", "empty"))
+            painter.setFont(chip_font)
+            cfm = QFontMetrics(chip_font)
+            w = min(inner_w, cfm.horizontalAdvance(chip) + 16)
+            chip_rect = QRect(card.center().x() - w // 2, y, w, cfm.height() + 4)
+            if status in _STATUS_COLORS:
+                c = QColor(_STATUS_COLORS[status][0])
+                fill = QColor(c)
+                fill.setAlpha(60)
+                painter.setBrush(fill)
+                painter.setPen(Qt.NoPen)
+                painter.drawRoundedRect(chip_rect, chip_rect.height() / 2, chip_rect.height() / 2)
+                painter.setPen(QColor(_STATUS_COLORS[status][1]))
+            else:
+                painter.setPen(muted)
+            painter.drawText(chip_rect, Qt.AlignCenter, cfm.elidedText(chip, Qt.ElideRight, w - 8))
 
         painter.restore()
+
+    @staticmethod
+    def _wrap(fm: QFontMetrics, text: str, width: int, max_lines: int) -> list[str]:
+        words, lines, cur = text.split(), [], ""
+        for word in words:
+            test = f"{cur} {word}".strip()
+            if fm.horizontalAdvance(test) <= width or not cur:
+                cur = test
+            else:
+                lines.append(cur)
+                cur = word
+        if cur:
+            lines.append(cur)
+        if len(lines) > max_lines:
+            lines = lines[:max_lines - 1] + [" ".join(lines[max_lines - 1:])]
+        return [fm.elidedText(l, Qt.ElideRight, width) for l in lines] or [""]
 
     def sizeHint(self, option, index):
         # KLUCZOWE: bez tego Qt liczy własny (dużo mniejszy) rozmiar dla
@@ -171,7 +252,8 @@ class WarehouseTileView(QListWidget):
         self.setMovement(QListWidget.Static)
         self.setIconSize(_TileDelegate.ICON_SIZE)
         self.setGridSize(_TileDelegate.TILE_SIZE)
-        self.setSpacing(8)
+        self.setSpacing(4)
+        self.setMouseTracking(True)
         self.setWordWrap(True)
         self.setUniformItemSizes(True)
         self.setItemDelegate(_TileDelegate(self))
@@ -190,21 +272,28 @@ class WarehouseTileView(QListWidget):
             unit = getattr(item, "unit", "") or ""
             is_service = getattr(item, "item_type", "") == "usluga"
             min_qty = getattr(item, "min_quantity", None) or 0
+            unit_txt = unit.rstrip(".")
             if is_service:
-                label = f"{item.name}\nusługa"
+                status, qty_text, chip = "service", "usługa", ""
             else:
-                label = f"{item.name}\n{fmt_qty_short(qty)} {unit}".strip()
-                label += f"\nmin. {fmt_qty_short(min_qty)}" if min_qty > 0 else ""
+                qty_text = f"{fmt_qty_short(qty)} {unit_txt}".strip()
+                if min_qty > 0 and qty <= min_qty:
+                    status, chip = "low", f"do uzupełnienia · min. {fmt_qty_short(min_qty)}"
+                elif qty <= 0:
+                    status, chip = "empty", "brak na stanie"
+                else:
+                    status, chip = "ok", f"min. {fmt_qty_short(min_qty)}" if min_qty > 0 else ""
+            label = f"{item.name} {getattr(item, 'sku', '') or ''}"   # tekst do filtrowania
             widget_item = QListWidgetItem(icon, label)
             widget_item.setData(Qt.UserRole, item.id)
-            widget_item.setToolTip(f"{item.sku} — dwuklik: zmień zdjęcie · prawy przycisk lub F2: minimalny zapas")
-
-            # spójne z resztą UI: niski stan na czerwono (jeśli obiekt ma próg)
-            if not is_service and min_qty > 0 and qty <= min_qty:
-                widget_item.setForeground(Qt.red)
-            elif not is_service and qty <= 0:
-                widget_item.setForeground(QColor(140, 140, 150))     # pusto - wyszarzone, nie wygląda jak towar na stanie
-            widget_item.setData(EMPTY_ROLE, not is_service and qty <= 0)
+            widget_item.setData(NAME_ROLE, item.name)
+            widget_item.setData(QTY_ROLE, qty_text)
+            widget_item.setData(STATUS_ROLE, status)
+            widget_item.setData(CHIP_ROLE, chip)
+            widget_item.setToolTip(f"{item.name}\n{item.sku} · stan: {qty_text}"
+                                   + (f" · min. {fmt_qty_short(min_qty)}" if min_qty > 0 else "")
+                                   + "\nDwuklik: zmień zdjęcie · prawy przycisk lub F2: minimalny zapas")
+            widget_item.setData(EMPTY_ROLE, status == "empty")
 
             self.addItem(widget_item)
         self._apply_filter()

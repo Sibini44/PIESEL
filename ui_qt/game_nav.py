@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 DOCK_WIDTH = 152
 RECENT_SLOTS = 4          # ile ostatnio uzywanych modulow pod przypietymi
-HUB_COLUMNS = 4
+HUB_COLUMNS = 5
 DOCK_MIME = "application/x-piesel-dock"
 
 
@@ -165,33 +165,41 @@ class _HubTile(QPushButton):
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setMinimumSize(170, 96)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 10, 12, 10)
-        lay.setSpacing(2)
-        top = QHBoxLayout()
+        self.setMinimumSize(150, 48)
+        self.setMaximumHeight(52)
+        # Uklad poziomy: ikona z lewej, nazwa + informacja z prawej - kompaktowo,
+        # zeby wszystkie moduly miescily sie bez przewijania.
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 4, 8, 4)
+        lay.setSpacing(10)
         self._icon = QLabel(icon or label[:1])
         self._icon.setObjectName("hubTileIcon")
+        self._icon.setFixedWidth(32)
+        self._icon.setAlignment(Qt.AlignCenter)
         self._pin = QLabel("")
         self._pin.setObjectName("hubTilePin")
         self._badge = _Badge(self)
-        top.addWidget(self._icon)
-        top.addStretch(1)
-        top.addWidget(self._pin)
-        lay.addLayout(top)
-        lay.addStretch(1)
+        text_col = QVBoxLayout()
+        text_col.setSpacing(0)
+        text_col.addStretch(1)
         self._title = QLabel(label)
         self._title.setObjectName("hubTileTitle")
         self._title.setWordWrap(True)
         self._info = QLabel("")
         self._info.setObjectName("hubTileInfo")
-        lay.addWidget(self._title)
-        lay.addWidget(self._info)
+        self._info.hide()
+        text_col.addWidget(self._title)
+        text_col.addWidget(self._info)
+        text_col.addStretch(1)
+        lay.addWidget(self._icon)
+        lay.addLayout(text_col, 1)
+        lay.addWidget(self._pin, 0, Qt.AlignTop)
         for child in (self._icon, self._pin, self._title, self._info):
             child.setAttribute(Qt.WA_TransparentForMouseEvents)
 
     def set_info(self, text: str, color: str) -> None:
         self._info.setText(text)
+        self._info.setVisible(bool(text))
         self._info.setStyleSheet(f"color:{color};font-weight:600;" if text else "")
 
     def set_pinned(self, pinned: bool) -> None:
@@ -226,10 +234,10 @@ class HubOverlay(QWidget):
         outer.setAlignment(Qt.AlignCenter)
         self._panel = QFrame()
         self._panel.setObjectName("hubPanel")
-        self._panel.setMaximumWidth(980)
+        self._panel.setMaximumWidth(1080)
         outer.addWidget(self._panel)
         panel_lay = QVBoxLayout(self._panel)
-        panel_lay.setContentsMargins(26, 20, 26, 20)
+        panel_lay.setContentsMargins(24, 16, 24, 16)
         panel_lay.setSpacing(12)
 
         head = QHBoxLayout()
@@ -240,6 +248,7 @@ class HubOverlay(QWidget):
         self._search = QLineEdit()
         self._search.setPlaceholderText("Wpisz, aby szukać modułu…")
         self._search.setClearButtonEnabled(True)
+        self._search.setMinimumWidth(240)
         self._search.setMaximumWidth(360)
         self._search.textChanged.connect(self._apply_filter)
         self._search.returnPressed.connect(self._open_first)
@@ -285,8 +294,8 @@ class HubOverlay(QWidget):
             self._body_lay.addWidget(label)
             grid_host = QWidget()
             grid = QGridLayout(grid_host)
-            grid.setContentsMargins(0, 0, 0, 8)
-            grid.setSpacing(10)
+            grid.setContentsMargins(0, 0, 0, 4)
+            grid.setSpacing(8)
             tiles = []
             for n, (index, name, icon) in enumerate(items):
                 tile = _HubTile(index, name, icon)

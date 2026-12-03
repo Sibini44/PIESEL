@@ -551,12 +551,12 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
     # Kolejnosc i grupy modulow w panelu bocznym. Nazwy musza byc zgodne z
     # constants.py; zakladki spoza listy trafiaja do grupy "Pozostałe".
     _NAV_GROUPS: list[tuple[str, list[str]]] = [
-        ("Przegląd",            [TAB_DASHBOARD, TAB_KALENDARZ, TAB_ZDROWIE]),
-        ("Handel",              [TAB_OFERTY, TAB_ZAMOWIENIA, TAB_SPRZEDAZ, TAB_KOREKTY, TAB_NALEZNOSCI, TAB_KLIENCI, TAB_CENNIK, TAB_WYCENA, TAB_ZAKUPY, TAB_ZAMOWIENIA_DOSTAWCOM, TAB_OGLOSZENIA]),
-        ("Magazyn i produkcja", [TAB_MAGAZYN, TAB_PROGNOZA, TAB_ETYKIETY, TAB_MAGAZYNY, TAB_DOKUMENTY_MAG, TAB_INWENTARYZACJA, TAB_RECEPTURY, TAB_HISTORIA_PRODUKCJI, TAB_PRZYJECIA]),
-        ("Logistyka",           [TAB_FLOTA, TAB_LOGISTYKA]),
-        ("Finanse",             [TAB_ZOBOWIAZANIA, TAB_RENTOWNOSC, TAB_TREASURY, TAB_PORTFEL]),
-        ("Inne",                [TAB_KSIAZKA, TAB_QUESTY]),
+        ("Przegląd",             [TAB_DASHBOARD, TAB_KALENDARZ, TAB_ZDROWIE, TAB_QUESTY]),
+        ("Sprzedaż",             [TAB_SPRZEDAZ, TAB_ZAMOWIENIA, TAB_OFERTY, TAB_KOREKTY, TAB_NALEZNOSCI, TAB_KLIENCI, TAB_CENNIK, TAB_WYCENA, TAB_OGLOSZENIA]),
+        ("Zakupy",               [TAB_ZAKUPY, TAB_ZAMOWIENIA_DOSTAWCOM, TAB_PRZYJECIA, TAB_ZOBOWIAZANIA]),
+        ("Magazyn i produkcja",  [TAB_MAGAZYN, TAB_MAGAZYNY, TAB_DOKUMENTY_MAG, TAB_INWENTARYZACJA, TAB_PROGNOZA, TAB_RECEPTURY, TAB_HISTORIA_PRODUKCJI, TAB_ETYKIETY]),
+        ("Finanse",              [TAB_RENTOWNOSC, TAB_TREASURY, TAB_PORTFEL]),
+        ("Logistyka i kontakty", [TAB_FLOTA, TAB_LOGISTYKA, TAB_KSIAZKA]),
     ]
 
     # Ladniejsze etykiety (z polskimi znakami) - same stale w constants.py

@@ -394,7 +394,7 @@ QPushButton#dockBtn, QPushButton#dockStart {{
     font-size: 24px;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 14px;
+    border-radius: 12px;
     background: {theme.header_background};
     color: {theme.text};
 }}
@@ -462,13 +462,13 @@ QLabel#hubGroup {{
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 2px;
-    padding: 8px 2px 2px 2px;
+    padding: 4px 2px 0px 2px;
     background: transparent;
 }}
 QPushButton#hubTile {{
     text-align: left;
     border: 1px solid {theme.border};
-    border-radius: 14px;
+    border-radius: 12px;
     background: {theme.header_background};
 }}
 QPushButton#hubTile:hover, QPushButton#hubTile:focus {{
@@ -479,7 +479,7 @@ QPushButton#hubTile:checked {{
     background: {theme.panel_background};
 }}
 QLabel#hubTileIcon {{
-    font-size: 30px;
+    font-size: 22px;
     background: transparent;
 }}
 QLabel#hubTilePin {{
@@ -487,7 +487,7 @@ QLabel#hubTilePin {{
     background: transparent;
 }}
 QLabel#hubTileTitle {{
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
     color: {theme.text};
     background: transparent;
