@@ -411,6 +411,10 @@ class ClientsView(QWidget):
         """Po odświeżeniu danych zaznacza z powrotem tego samego klienta; przy
         pierwszym wypełnieniu - pierwszego z listy, żeby karta nie była pusta."""
         self._update_summary()
+        # Kolumny kontaktowe, w ktorych nikt nic nie ma (NIP/Email/Telefon), tylko zabieraly miejsce
+        rows = [self.model.row_object(i) for i in range(self.model.rowCount())]
+        for col, getter in ((1, lambda c: c.tax_id), (2, lambda c: c.email), (3, lambda c: c.phone)):
+            self.table.setColumnHidden(col, bool(rows) and not any((getter(r.client) or "").strip() for r in rows))
         target, self._restore_id = self._restore_id, None
         select = None
         for r in range(self.proxy.rowCount()):

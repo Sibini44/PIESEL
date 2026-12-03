@@ -111,7 +111,7 @@ from .warehouses_tab import TAB_MAGAZYNY, WarehousesView
 from .returns_tab import TAB_KOREKTY, ReturnsView
 from .goals_panel import GoalsPanel
 from .profitability_tab import TAB_RENTOWNOSC, ProfitabilityView
-from .formatters import fmt_currency, trend_text
+from .formatters import fmt_currency, fmt_qty, trend_text
 from .dialogs import QuestTab, TreasuryTab, PortfolioTab, ask_yes_no
 from .models import Column, ComboBoxDelegate, ListTableModel
 from .theme import Theme, ThemeManager, build_stylesheet
@@ -709,6 +709,8 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
                 self._hist_skip = False
 
     def _on_nav_tab_changed(self, index: int) -> None:
+        if getattr(self, "assistant", None) is not None:
+            self.assistant.dismiss_stale()
         raw = self._raw_tab_name()
         for nav in self._navs:
             nav.set_current(index)
@@ -857,11 +859,37 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
                 "prognoza": TAB_PROGNOZA, "wycena": TAB_WYCENA, "etykiety": TAB_ETYKIETY, "zdrowie": TAB_ZDROWIE,
                 "pulpit": TAB_DASHBOARD, "produkcja": TAB_HISTORIA_PRODUKCJI, "receptury": TAB_RECEPTURY, "cennik": TAB_CENNIK,
                 "zamowienia": TAB_ZAMOWIENIA, "zobowiazania": TAB_ZOBOWIAZANIA, "flota": TAB_FLOTA,
-                "inwentaryzacja": TAB_INWENTARYZACJA, "korekty": TAB_KOREKTY, "rentownosc": TAB_RENTOWNOSC}
+                "inwentaryzacja": TAB_INWENTARYZACJA, "korekty": TAB_KOREKTY, "rentownosc": TAB_RENTOWNOSC,
+                "konta": TAB_TREASURY}
         if action[0] == "tab" and action[1] in tabs:
             self._go_to_tab(tabs[action[1]])
         elif action[0] == "record" and action[1] in tabs:
             self._goto_record(tabs[action[1]], action[2])
+        elif action[0] == "cmd":
+            self._chat_command(action[1], *action[2:])
+
+    def _chat_command(self, cmd: str, *args) -> None:
+        """Polecenia z rozmowy z asystentka - otwieraja te same okna co menu Dzialania."""
+        if cmd == "remind":
+            from mini_erp.calendar_service import CalendarService
+            day, title = args[0], args[1]
+            try:
+                CalendarService().add_event(title, day)
+            except Exception as exc:
+                self._notifications.notify(kind="warning", title="Nie dodano przypomnienia", subtitle=str(exc))
+                return
+            self._notifications.notify(kind="info", title="Dodano do kalendarza", subtitle=f"{day}: {title}")
+            self.refresh()
+            return
+        if cmd == "new_sale":
+            from types import SimpleNamespace
+            client_id = args[0] if args else None
+            self.record_sale(SimpleNamespace(id=client_id) if client_id else None)
+            return
+        handlers = {"new_purchase": self.add_purchase, "new_client": self.add_client, "new_item": self.add_item,
+                    "new_production": self.complete_order, "backup": self.open_backup, "restock": self.restock_orders}
+        if cmd in handlers:
+            handlers[cmd]()
 
     def _reset_hints(self) -> None:
         self._hint_banner.reset()
@@ -1804,7 +1832,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
                 self._notifications.notify(
                     kind="warning",
                     title=f"Niski stan: {row['name']}",
-                    subtitle=f"Zostało {row['stock_quantity']:.3f} {row['unit']} (próg: {row['min_quantity']:.3f})",
+                    subtitle=f"Zostało {fmt_qty(row['stock_quantity'])} {row['unit']} (próg: {fmt_qty(row['min_quantity'])})",
                     on_click=lambda: self.show_filtered("low"),
                 )
 
@@ -2036,7 +2064,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
 
     def _delete_detail(self, tab_name: str, record) -> str:
         if tab_name == TAB_MAGAZYN:
-            return f"Pozycja: {record.name} ({record.sku})  |  Stan: {record.stock_quantity:.3f} {record.unit}"
+            return f"Pozycja: {record.name} ({record.sku})  |  Stan: {fmt_qty(record.stock_quantity)} {record.unit}"
         if tab_name == TAB_KLIENCI:
             return f"Klient: {record.name}  |  NIP: {record.tax_id or '—'}"
         if tab_name == TAB_SPRZEDAZ:
@@ -2046,6 +2074,6 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         if tab_name == TAB_RECEPTURY:
             return f"Produkt: {record.product_name}  |  Material: {record.material_name}"
         if tab_name == TAB_HISTORIA_PRODUKCJI:
-            return f"Produkt: {record.product_name}  |  Ilosc: {record.quantity:.3f}  |  {record.created_at[:10]}"
+            return f"Produkt: {record.product_name}  |  Ilość: {fmt_qty(record.quantity)}  |  {record.created_at[:10]}"
         return 
 

@@ -12,18 +12,18 @@ def fmt_currency(value: float) -> str:
     return f"{value:,.2f} zł".replace(",", " ").replace(".", ",").replace(" ", "\u202f")
 
 
-def fmt_qty(value: float, decimals: int = 3) -> str:
-    """Ilosc magazynowa: '1 234,500 szt.'  (bez jednostki)."""
-    s = f"{value:,.{decimals}f}"
-    return s.replace(",", "\u202f").replace(".", ",")
+def fmt_qty(value: float, decimals: int = 3, trim: bool = True) -> str:
+    """Ilosc magazynowa: '1 234,5' (bez jednostki). trim=True obcina zbedne zera po przecinku
+    ('1 102,000' -> '1 102'); trim=False zostawia stala liczbe miejsc."""
+    s = f"{value:,.{decimals}f}".replace(",", "\u202f").replace(".", ",")
+    if trim and "," in s:
+        s = s.rstrip("0").rstrip(",")
+    return "0" if s in ("", "-0") else s
 
 
 def fmt_qty_short(value: float, decimals: int = 3) -> str:
     """Ilosc bez zbednych zer: 496,5 / 1 102 / 0,25 (kafelki, krotkie etykiety)."""
-    s = fmt_qty(value, decimals)
-    if "," in s:
-        s = s.rstrip("0").rstrip(",")
-    return "0" if s in ("", "-0") else s
+    return fmt_qty(value, decimals, trim=True)
 
 
 def fmt_pct(value: float) -> str:

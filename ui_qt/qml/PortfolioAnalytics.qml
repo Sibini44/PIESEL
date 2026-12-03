@@ -213,7 +213,12 @@ Rectangle {
             valueSet.color = cAccent
         }
         axisY.min = 0
-        axisY.max = maxVal > 0 ? maxVal * 1.15 : 10
+        // okragla gora osi i rowne podzialki (np. 0 / 20 000 / 40 000 / ... zamiast 18688, 37375 ...)
+        var top = maxVal > 0 ? maxVal * 1.1 : 10
+        var step = Math.pow(10, Math.floor(Math.log(top / 4) / Math.LN10))
+        var nice = [1, 2, 2.5, 5, 10].map(function (m) { return m * step }).find(function (v) { return v * 4 >= top })
+        axisY.max = nice * 4
+        axisY.tickCount = 5
     }
 
     Connections {

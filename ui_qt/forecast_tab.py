@@ -28,6 +28,18 @@ def _q(v: float) -> str:
     return (str(int(round(v))) if abs(v - round(v)) < 1e-9 else f"{v:.2f}".rstrip("0").rstrip(".")).replace(".", ",")
 
 
+
+def _days_text(d) -> str:
+    """'12 dni', '1 dzień', '~5 mies.', 'ponad rok' - zamiast '562980 dni'."""
+    if d is None:
+        return "—"
+    d = int(d)
+    if d > 365:
+        return "ponad rok"
+    if d > 60:
+        return f"~{round(d / 30)} mies."
+    return "1 dzień" if d == 1 else f"{d} dni"
+
 class ForecastTab(QWidget):
     COLS = ["Status", "SKU", "Nazwa", "Dostępne", "Zużycie/dzień", "Starczy na", "Skończy się", "W drodze", "Zamów", "Dostawca"]
 
@@ -119,7 +131,8 @@ class ForecastTab(QWidget):
             d = r.days_left
             cells = [r.status, r.sku, r.name, f"{_q(r.available)} {r.unit}",
                      f"{r.daily_use:.2f}".replace(".", ",") if r.daily_use else "—",
-                     "—" if d is None else f"{int(d)} dni", r.runs_out_on.strftime("%d.%m.%Y") if r.runs_out_on else "—",
+                     _days_text(d), (r.runs_out_on.strftime("%d.%m.%Y") if d is not None and d <= 365 else "ponad rok")
+                     if r.runs_out_on else "—",
                      f"{_q(r.on_order)}" if r.on_order else "—", f"{_q(r.suggested)} {r.unit}" if r.suggested else "—",
                      r.supplier or "—"]
             for c, t in enumerate(cells):

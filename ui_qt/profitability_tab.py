@@ -172,7 +172,11 @@ class ProfitabilityView(QWidget):
 
         self._period = QComboBox()
         self._period.addItems(PERIODS)
-        self._period.setCurrentIndex(0)
+        # Domyslnie „Ten rok” (na poczatku miesiaca „Ten miesiąc” jest zwykle pusty); potem ostatni wybor
+        from PySide6.QtCore import QSettings
+        saved = QSettings("PIESEL", "profitability").value("period", PERIODS.index("Ten rok"), type=int)
+        self._period.setCurrentIndex(saved if 0 <= saved < len(PERIODS) else PERIODS.index("Ten rok"))
+        self._period.currentIndexChanged.connect(lambda i: QSettings("PIESEL", "profitability").setValue("period", i))
         self._group = QComboBox()
         self._group.addItems(GROUPINGS)
         self._search = QLineEdit()

@@ -737,7 +737,7 @@ class AssistantWidget(QWidget):
         if now - float(self._reaction_times.get("ctx:" + key, 0.0)) < cooldown_min * 60:
             return False
         self._reaction_times["ctx:" + key] = now
-        self.say(text, mood, action, seconds=12)
+        self.say(text, mood, action, seconds=8)
         return True
 
     def react(self, key: str, text: str, mood: str = "happy", action: Callable | None = None) -> bool:
@@ -937,6 +937,11 @@ class AssistantWidget(QWidget):
         self._bubble_action = None
         self._set_state("idle")
         self._update_mask()
+
+    def dismiss_stale(self, min_age: float = 1.5) -> None:
+        """Przejście do innego modułu: dymek dotyczący poprzedniego ekranu znika, żeby nie zasłaniał nowej treści."""
+        if self._bubble.isVisible() and time.time() - self._last_spoken >= min_age:
+            self._hide_bubble()
 
     def hide_greeting(self) -> None:
         """Chowa powitanie po kilku sekundach - chyba że w międzyczasie powiedziała coś nowego."""

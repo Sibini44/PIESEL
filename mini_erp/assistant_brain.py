@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 from typing import Callable
 
+from mini_erp.assistant_skills import SkillsMixin
 from mini_erp.database import connect
 import logging
 
@@ -57,6 +58,7 @@ class Answer:
     chips: list[str] = field(default_factory=list)
     intent: str = ""              # jak zrozumialem pytanie (do przycisku "to nie to")
     query: str = ""
+    auto: tuple | None = None     # akcja wykonywana od razu (polecenia: "dodaj sprzedaz" -> okno sprzedazy)
 
 
 # ----------------------------------------------------------------------------- osobowosc
@@ -125,7 +127,8 @@ TAB_LABEL = {"naleznosci": "Należności", "sprzedaz": "Sprzedaż", "magazyn": "
              "oferty": "Oferty", "ogloszenia": "Ogłoszenia", "kalendarz": "Kalendarz", "prognoza": "Prognoza", "wycena": "Wycena",
              "etykiety": "Etykiety", "zdrowie": "Zdrowie bazy", "pulpit": "Pulpit", "produkcja": "Produkcja", "receptury": "Receptury",
              "cennik": "Cennik", "zamowienia": "Zamówienia", "zobowiazania": "Zobowiązania", "flota": "Flota",
-             "inwentaryzacja": "Inwentaryzacja", "korekty": "Zwroty i korekty", "rentownosc": "Rentowność"}
+             "inwentaryzacja": "Inwentaryzacja", "korekty": "Zwroty i korekty", "rentownosc": "Rentowność",
+             "konta": "Konta firmowe"}
 
 INTENTS: dict[str, list[tuple[str, float]]] = {
     "greet": [("czesc", 3), ("hej", 3), ("witaj", 3), ("siema", 3), ("elo", 2), ("dobry", 1)],
@@ -153,7 +156,8 @@ STOP = set("""a i o w z u na do dla po od za ze co to jak czy ile jest sa mam mi
 sie by bym bys byl byla kto komu kogo czego czym kiedy gdzie ktory ktora ktore tez juz jeszcze tylko moze mozesz mozna prosze
 pokaz powiedz podaj daj sprawdz klient klienta klienci produkt produktu towar towaru pozycja nazwa faktur faktura faktury
 dzis dzisiaj wczoraj tydzien tygodniu miesiac miesiacu rok roku ostatni ostatnio zeszly zeszlym poprzedni biezacy tym
-wszystko wszystkie wszystkich razem lacznie lacznie""".split())
+wszystko wszystkie wszystkich razem lacznie lacznie jaka jaki jakie jakiej jakim jakich ktorego ktorej moim mojej mojego
+twoj twoja twoje teraz obecnie aktualnie byl bylo byly bedzie jej jego ich go nim niej nich nia""".split())
 
 # Nazwy miesiecy po fold() - dokladne formy tam, gdzie krotki rdzen myli sie z innym slowem (marzec / marza)
 _MONTH_EXACT = {1: (), 2: ("luty", "lutego", "lutym"), 3: ("marzec", "marca", "marcu"), 5: ("maj", "maja", "maju")}
@@ -214,7 +218,7 @@ def _data_dir() -> str | None:
         return None
 
 
-class Brain:
+class Brain(SkillsMixin):
     def __init__(self, persona: Persona | None = None, todo_provider: Callable[[], list[tuple[str, str, str]]] | None = None,
                  fmt: Callable[[float], str] | None = None) -> None:
         self.persona = persona or Persona()
@@ -335,13 +339,35 @@ class Brain:
         kind = "greet_morning" if h < 11 else "greet_day" if h < 18 else "greet_evening"
         return Answer(self.persona.opener(kind) or "Słucham.", "happy", chips=SUGGESTIONS[:4])
 
-    ENTITY_INTENTS = {"debt", "stock", "runout", "price", "orders", "offers", "recipe", "cost", "canmake", "profit", "other", ""}
+    ENTITY_INTENTS = {"debt", "stock", "runout", "price", "orders", "offers", "recipe", "cost", "canmake", "profit", "other", "",
+                      "sales", "buy"}
+    _unmatched = False
+
+    def _content_words(self, q: list[str]) -> list[str]:
+        kw = {pre for kws in INTENTS.values() for pre, _w in kws}
+        return [t for t in q if t not in STOP and not any(t.startswith(p) for p in kw if len(p) >= 4)
+                and (len(t) >= 3 or t.isdigit()) and not _month_in([t]) and not re.fullmatch(r"20\d\d", t)]
+
+    def _carry(self, q: list[str]) -> bool:
+        """Czy wolno dokleic klienta/towar z poprzedniego pytania."""
+        return not _is_general(q) and not self._unmatched
 
     def ask(self, text: str, force: str | None = None) -> Answer:
         """force - intencja wskazana przez uzytkownika (po 'to nie to' / wyborze przy niepewnosci)."""
         q = toks(text)
         if not q:
             return Answer("Napisz, o co chcesz zapytać. 🐾", chips=SUGGESTIONS[:4])
+        if not force:
+            try:
+                sp = self._special(q, text)
+            except Exception as exc:                               # asystentka nigdy nie wywraca programu
+                _log.warning("Blad umiejetnosci asystentki", exc_info=True)
+                sp = (Answer(f"Coś mi się pomieszało przy liczeniu ({exc}). Spróbuj inaczej. 🐾", "worry"), "other")
+            if sp is not None:
+                a, it = sp
+                a.intent, a.query = it, text
+                self.last_intent = it if it in ("sales", "buy") else self.last_intent
+                return a
         kw_intent, kw_score = self._intent(q)
         label, prob, rank = (self.model.predict(text) if self.model else ("", 0.0, []))
         self._tab_hint = ""
@@ -354,10 +380,16 @@ class Brain:
             intent, score = kw_intent, kw_score                     # model niepewny - reguly slow kluczowych
         else:
             intent, score, low = "", 0.0, True
+        # marza/zysk w pytaniu wygrywa z "cena"/"stan" (np. "jaka jest marza na grze psp")
+        if intent in ("price", "stock", "sales", "other", "") and any(t.startswith(("marz", "zysk", "rentown")) for t in q) and not force:
+            intent, score, low = "profit", 3.0, False
         if intent == "open" and self.model:
             tl, tp = self.model.predict_tab(text)
             self._tab_hint = tl if tp >= 0.4 else ""
-        ent = self._entity(q) if intent in self.ENTITY_INTENTS else None
+        ent = self._entity(q, self.PREFER.get(intent)) if intent in self.ENTITY_INTENTS else None
+        # Pytanie ma wlasne slowa, ktorych nie dopasowalem (np. "ile mam na KONCIE") - wtedy NIE doklejam
+        # towaru/klienta z poprzedniej rozmowy. Kontekst tylko dla krotkich dopytan ("a ile jej mam?").
+        self._unmatched = ent is None and bool(self._content_words(q))
         if isinstance(ent, list):                                      # niejednoznaczne
             return Answer(self.persona.wrap("ambiguous", "Podaj dokładniejszą nazwę albo wybierz:"), "talk",
                           actions=[("ask", f"{text.strip()} {e[2]}", e[2]) for e in ent[:4]])
@@ -395,10 +427,12 @@ class Brain:
             return "", best_s
         return best, best_s
 
-    def _entity(self, q: list[str]):
+    PREFER = {"debt": "client", "topclients": "client", "sales": "item", "buy": "item", "stock": "item", "runout": "item",
+              "price": "item", "recipe": "item", "cost": "item", "canmake": "item", "profit": "item"}
+
+    def _entity(self, q: list[str], prefer: str | None = None):
         """Zwraca (typ, id, nazwa) | lista niejednoznacznych | None. Tokeny intencji i slowa pomocnicze sa pomijane."""
-        kw = {pre for kws in INTENTS.values() for pre, _w in kws}
-        words = [t for t in q if t not in STOP and not any(t.startswith(p) for p in kw if len(p) >= 4) and (len(t) >= 3 or t.isdigit())]
+        words = self._content_words(q)
         if not words:
             return None
         cands = []
@@ -416,6 +450,12 @@ class Brain:
         if not scored:
             return None
         scored.sort(key=lambda s: (-s[0], -s[1]))
+        if prefer and scored[0][2] != prefer:
+            # "ile sprzedalem kaucji": towar "Kaucja" i klient "Skup kaucji" pasuja tym samym slowem -
+            # przy pytaniu o sprzedaz/stan wygrywa towar, przy pytaniu o dlug - klient
+            alt = next((x for x in scored if x[2] == prefer and x[1] >= scored[0][1] and x[0] >= 0.45), None)
+            if alt is not None:
+                return (alt[2], alt[3], alt[4])
         top = [s for s in scored if abs(s[0] - scored[0][0]) < 0.001]
         if len(top) > 1:
             return [(s[2], s[3], s[4]) for s in top[:5]]
@@ -460,15 +500,15 @@ class Brain:
         if intent == "cost":
             return self._cost(ent)
         if intent == "canmake":
-            return self._canmake(ent)
+            return self._canmake(ent, q)
         if intent == "profit":
             return self._profit(q, ent)
         if intent == "topclients":
             return self._topclients(q)
         if intent == "sales":
-            return self._sum(q, "sales")
+            return self._sum(q, "sales", ent)
         if intent == "buy":
-            return self._sum(q, "purchases")
+            return self._sum(q, "purchases", ent)
         if intent == "runout":
             return self._runout(ent, q)
         if intent == "price":
@@ -478,7 +518,7 @@ class Brain:
         if intent == "stock":
             if ent and ent[0] == "item":
                 return self._stock(ent)
-            if ent is None and "item" in self.ctx and score >= 1.5 and not _is_general(q):
+            if ent is None and "item" in self.ctx and score >= 1.5 and self._carry(q):
                 return self._stock(("item", *self.ctx["item"]), carry=True)
             if ent and ent[0] == "client":
                 return self._client_card(ent)
@@ -514,7 +554,7 @@ class Brain:
             return Answer(P.wrap("worry", f"Najstarsza zaległość: {i.invoice_number}\nKlient: {i.client_name}\n{f(i.balance)}, "
                                           f"{i.days_overdue} dni po terminie (termin {i.due_date})."), "worry",
                           actions=[("record", "naleznosci", i.invoice_number)])
-        if ent is None and "client" in self.ctx and not _is_general(q):
+        if ent is None and "client" in self.ctx and self._carry(q):
             ent = ("client", *self.ctx["client"])
         if ent and ent[0] == "client":
             self.ctx["client"] = (ent[1], ent[2])
@@ -580,7 +620,7 @@ class Brain:
         from mini_erp.forecast_service import ForecastService
         P = self.persona
         rows = ForecastService().rows()
-        if ent is None and "item" in self.ctx and not _is_general(q):
+        if ent is None and "item" in self.ctx and self._carry(q):
             ent = ("item", *self.ctx["item"])
         if ent and ent[0] == "item":
             r = next((x for x in rows if x.item_id == ent[1]), None)
@@ -595,16 +635,26 @@ class Brain:
                                  f"dostawa trwa ~{r.lead_days} dni)."), "worry" if days <= r.lead_days else "talk",
                           actions=[("tab", "prognoza")])
         urgent = [r for r in rows if r.daily_use > 0 and r.days_left <= r.lead_days]
-        if not urgent:
-            return Answer(P.wrap("good", "Nic nie kończy się szybciej, niż dojdzie dostawa."), "happy", actions=[("tab", "prognoza")])
-        urgent.sort(key=lambda r: r.days_left)
-        lines = [f"• {r.name}: {r.days_left:.0f} dni" for r in urgent[:5]]
-        return Answer(P.wrap("worry", f"Kończy się szybciej niż dostawa ({len(urgent)}):\n" + "\n".join(lines)), "worry",
-                      actions=[("tab", "prognoza")])
+        with connect() as conn:
+            below = conn.execute("SELECT name, stock_quantity, min_quantity, unit FROM items WHERE item_type != 'usluga' "
+                                 "AND min_quantity > 0 AND stock_quantity <= min_quantity ORDER BY name").fetchall()
+        if not urgent and not below:
+            return Answer(P.wrap("good", "Nic nie kończy się szybciej, niż dojdzie dostawa, i nic nie jest poniżej minimum."), "happy",
+                          actions=[("tab", "prognoza")])
+        parts = []
+        if below:
+            parts.append(f"Poniżej minimum ({len(below)}):\n" + "\n".join(
+                f"• {r['name']}: {_qty(round(float(r['stock_quantity']), 3))} (min. {_qty(float(r['min_quantity']))}) {(r['unit'] or '').rstrip('.')}".rstrip()
+                for r in below[:5]))
+        if urgent:
+            urgent.sort(key=lambda r: r.days_left)
+            parts.append(f"Skończy się szybciej niż dojdzie dostawa ({len(urgent)}):\n" + "\n".join(f"• {r.name}: {r.days_left:.0f} dni" for r in urgent[:5]))
+        return Answer(P.wrap("worry", "\n".join(parts)), "worry",
+                      actions=[("cmd", "restock", None), ("tab", "prognoza")])
 
     def _price(self, ent) -> Answer:
         P, f = self.persona, self._fmt
-        if ent is None and "item" in self.ctx:
+        if ent is None and "item" in self.ctx and not self._unmatched:
             ent = ("item", *self.ctx["item"])
         if not ent or ent[0] != "item":
             return Answer("Którego produktu cena Cię interesuje? Napisz np. „cena szafki”.", "talk")
@@ -643,6 +693,16 @@ class Brain:
         if "wczoraj" in q:
             y = today - timedelta(days=1)
             return y, y, "wczoraj"
+        for i, t in enumerate(q):
+            if t.startswith("ostatni") and i + 1 < len(q):
+                nxt = q[i + 1]
+                if nxt.isdigit() and i + 2 < len(q) and q[i + 2].startswith(("dni", "dzien")):
+                    n = max(1, int(nxt))
+                    return today - timedelta(days=n - 1), today, f"w ostatnich {n} dniach"
+                if nxt.startswith(("tydz", "tygod")):
+                    return today - timedelta(days=6), today, "w ostatnich 7 dniach"
+                if nxt.startswith("miesi"):
+                    return today - timedelta(days=29), today, "w ostatnich 30 dniach"
         month, year = _month_in(q), _year_in(q)
         if month:
             y = year or (today.year if month <= today.month else today.year - 1)
@@ -682,24 +742,41 @@ class Brain:
         return Answer(P.wrap("found", f"Najlepiej sprzedające się produkty {label}:\n" + "\n".join(lines)),
                       actions=[("tab", "sprzedaz")], chips=["a na czym najwięcej zarabiam?"])
 
-    def _sum(self, q: list[str], what: str) -> Answer:
+    def _sum(self, q: list[str], what: str, ent=None) -> Answer:
         P, f = self.persona, self._fmt
+        if isinstance(ent, list):
+            ent = None
         if what == "sales" and any(t.startswith(self.RANK_WORDS) for t in q):
             return self._top_products(q)
         s, e, label = self._period(q)
         table, col = ("sales_net", "total") if what == "sales" else ("purchases", "total")
+        # filtr: towar ("ile sprzedalem kaucji") albo klient ("ile sprzedalem OLX")
+        flt, args, who = "", (), ""
+        if ent and ent[0] == "item":
+            flt, args, who = (" AND product_id = ?" if what == "sales" else " AND item_id = ?"), (ent[1],), ent[2]
+            self.ctx["item"] = (ent[1], ent[2])
+        elif ent and ent[0] == "client" and what == "sales":
+            flt, args, who = " AND client_id = ?", (ent[1],), ent[2]
+            self.ctx["client"] = (ent[1], ent[2])
 
-        def total(a: date, b: date) -> tuple[float, int]:
+        def total(a: date, b: date) -> tuple[float, int, float]:
             with connect() as conn:
-                r = conn.execute(f"SELECT COALESCE(SUM({col}),0) AS s, COUNT(*) AS n FROM {table} WHERE date(created_at) BETWEEN ? AND ?",
-                                 (a.isoformat(), b.isoformat())).fetchone()
-            return float(r["s"]), int(r["n"])
-        cur, n = total(s, e)
+                r = conn.execute(f"SELECT COALESCE(SUM({col}),0) AS s, COUNT(*) AS n, COALESCE(SUM(quantity),0) AS q FROM {table} "
+                                 f"WHERE date(created_at) BETWEEN ? AND ?{flt}", (a.isoformat(), b.isoformat(), *args)).fetchone()
+            return float(r["s"]), int(r["n"]), float(r["q"])
+        cur, n, qty = total(s, e)
         span = (e - s).days + 1
         ps, pe = s - timedelta(days=span), s - timedelta(days=1)
-        prev, _ = total(ps, pe)
+        prev, _, _ = total(ps, pe)
         noun = "Sprzedaż" if what == "sales" else "Zakupy"
-        line = f"{noun} {label}: {f(cur)} ({n} poz.)."
+        if who and ent[0] == "item":
+            it = self._find_item(ent[1])
+            unit = ((it["unit"] if it else "") or "szt.").rstrip(".")
+            line = f"{noun} {who} {label}: {_qty(round(qty, 3))} {unit} za {f(cur)} ({n} poz.)."
+        elif who:
+            line = f"{noun} dla {who} {label}: {f(cur)} ({n} poz.)."
+        else:
+            line = f"{noun} {label}: {f(cur)} ({n} poz.)."
         if prev > EPS and "dzis" not in q:
             diff = (cur - prev) / prev * 100
             line += f" To {abs(diff):.0f}% {'więcej' if diff >= 0 else 'mniej'} niż w poprzednim takim okresie ({f(prev)})."
@@ -716,7 +793,7 @@ class Brain:
     def _pick_item(self, ent):
         if ent and ent[0] == "item":
             return ent
-        if ent is None and "item" in self.ctx:
+        if ent is None and "item" in self.ctx and not self._unmatched:
             return ("item", *self.ctx["item"])
         return None
 
@@ -791,11 +868,30 @@ class Brain:
             line += f"\nCena w cenniku {f(price['unit_price'])} → marża ok. {m:.0f}%."
         return Answer(P.wrap("found", line), actions=[("tab", "wycena"), ("tab", "receptury")])
 
-    def _canmake(self, ent) -> Answer:
+    def _canmake_all(self) -> Answer:
+        """'Co moge wyprodukowac?' - wszystkie produkty z receptura i ile sztuk pozwala zapas materialow."""
+        out = []
+        with connect() as conn:
+            prods = conn.execute("SELECT DISTINCT i.id, i.name FROM recipe_lines rl JOIN items i ON i.id = rl.product_id ORDER BY i.name").fetchall()
+            for p in prods:
+                rows = self._recipe_rows(conn, p["id"])
+                if rows:
+                    n = min(float(r["stock_quantity"]) / (r["q"] * (1 + r["w"] / 100)) if r["q"] else 1e9 for r in rows)
+                    out.append((int(max(0.0, n) + 1e-9), p["name"]))
+        if not out:
+            return Answer("Żaden produkt nie ma jeszcze receptury, więc nie policzę, co da się wyprodukować.", "talk", actions=[("tab", "receptury")])
+        out.sort(reverse=True)
+        lines = [f"• {name}: do {n} szt." if n > 0 else f"• {name}: brak materiałów" for n, name in out[:6]]
+        return Answer(self.persona.wrap("found", "Z materiałów na stanie zrobisz:\n" + "\n".join(lines)), "talk",
+                      actions=[("tab", "produkcja"), ("cmd", "new_production", None)])
+
+    def _canmake(self, ent, q: list[str] | None = None) -> Answer:
         P = self.persona
+        if ent is None and q is not None and _is_general(q):
+            return self._canmake_all()
         ent = self._pick_item(ent)
         if not ent:
-            return Answer("Którego produktu? Napisz np. „ile szafek mogę wyprodukować”.", "talk")
+            return self._canmake_all()
         self.ctx["item"] = (ent[1], ent[2])
         with connect() as conn:
             rows = self._recipe_rows(conn, ent[1])
@@ -841,10 +937,16 @@ class Brain:
             self.ctx["item"] = (item[1], item[2])
         if not sales:
             return Answer(f"Brak sprzedaży {label}" + (f" dla {item[2]}" if item else "") + ", więc nie policzę marży.", "talk", actions=[("tab", "rentownosc")])
+        unknown = [x for x in sales if x.status == "unknown"]
+        sales = [x for x in sales if x.status != "unknown"]
+        if not sales:
+            return Answer(f"Nie znam kosztu żadnej sprzedaży {label}" + (f" dla {item[2]}" if item else "") +
+                          " (brak zakupu i receptury), więc nie policzę marży.", "talk", actions=[("tab", "receptury")])
         rev, cost = sum(x.revenue for x in sales), sum(x.cost for x in sales)
         mar = rev - cost
         pct = mar / rev * 100 if rev else 0
-        head = f"{item[2] + ': ' if item else ''}przychód {f(rev)}, koszt {f(cost)}, marża {f(mar)} ({pct:.0f}%) — {label}."
+        tilde = "~" if any(x.status == "est" for x in sales) else ""
+        head = f"{item[2] + ': ' if item else ''}przychód {f(rev)}, koszt {tilde}{f(cost)}, marża {tilde}{f(mar)} ({pct:.0f}%) — {label}."
         by: dict[str, list[float]] = {}
         for x in sales:
             a = by.setdefault(x.product_name, [0.0, 0.0])
@@ -856,12 +958,15 @@ class Brain:
             neg = [(n, m) for n, (_r, m) in ranked if m < -0.005]
             if neg:
                 lines.append("Na minusie: " + ", ".join(f"{n} ({f(m)})" for n, m in neg[:3]) + ".")
-        if any(x.estimated_qty > 0 or x.unknown_qty > 0 for x in sales):
-            lines.append("Uwaga: część kosztów jest szacowana (brak pełnych cen zakupu).")
+        if any(x.status == "est" for x in sales):
+            lines.append("Część kosztów jest szacowana (z receptury albo średniej ceny zakupu).")
+        if unknown:
+            lines.append(f"Pominąłem {len(unknown)} poz. sprzedaży bez kosztu (brak zakupu i receptury), np. "
+                         + ", ".join(sorted({x.product_name for x in unknown})[:3]) + ".")
         text = head + ("\n" + "\n".join(lines) if lines else "")
         bad = mar < 0 or any(m < -0.005 for _r, m in by.values())
         return Answer(P.wrap("worry" if bad else "cheer" if mar > 0 else "found", text), "worry" if bad else "happy" if mar > 0 else "talk",
-                      actions=[("tab", "rentownosc")])
+                      actions=[("tab", "rentownosc")], chips=["dlaczego marża jest 100%?"] if pct >= 99 else [])
 
     def _topclients(self, q: list[str]) -> Answer:
         P, f = self.persona, self._fmt

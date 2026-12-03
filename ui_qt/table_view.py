@@ -189,6 +189,12 @@ class PieselTableView(QTableView):
         (klikalne powiązania: faktura → klient, zlecenie → receptura, zakup → pozycja)."""
         self._link_provider = provider
 
+    def set_filtered_empty_text(self, provider: Callable[[], str | None]) -> None:
+        """provider() -> wlasny komunikat, gdy dane sa, ale filtr wszystko ukryl (np. „Wszystko zapłacone 🎉”);
+        None = komunikat domyslny."""
+        self._filtered_empty = provider
+        self._update_empty_state()
+
     def set_empty_action(self, text: str, callback: Callable) -> None:
         """Przycisk w pustej tabeli, np. „+ Nowa sprzedaż” (pokazuje się tylko gdy w ogóle brak danych)."""
         self._empty_action.setText(text)
@@ -201,8 +207,15 @@ class PieselTableView(QTableView):
         if is_empty:
             source = model.sourceModel() if hasattr(model, "sourceModel") else None
             filtered_out = source is not None and source.rowCount() > 0
-            self._empty_label.setText("Brak wyników dla bieżących filtrów — zmień wyszukiwanie, daty lub chip"
-                                      if filtered_out else self._empty_text)
+            custom = None
+            provider = getattr(self, "_filtered_empty", None)
+            if filtered_out and provider is not None:
+                try:
+                    custom = provider()
+                except Exception:
+                    custom = None
+            self._empty_label.setText(custom or ("Brak wyników dla bieżących filtrów — zmień wyszukiwanie, daty lub chip"
+                                                 if filtered_out else self._empty_text))
             geo = self.viewport().geometry()
             show_btn = bool(self._empty_action_cb) and not filtered_out
             self._empty_label.setGeometry(geo.adjusted(0, 0, 0, -28 if show_btn else 0))

@@ -103,6 +103,8 @@ class AssistantChat(QDialog):
         self._face.setText(MOOD_FACE.get(a.mood, "🐶"))
         self._msgs.append(("bot", a.text, a.actions, (a.query, a.intent) if a.intent and a.query else None)); self._msgs[:] = self._msgs[-60:]
         self._set_chips(a.chips); self._render()
+        if a.auto:                                                      # polecenie ("dodaj sprzedaz") - od razu otwieramy okno
+            QTimer.singleShot(250, lambda act=a.auto: self._on_action(act))
 
     def _set_chips(self, chips: list[str]) -> None:
         while self._chips.count():
@@ -150,6 +152,10 @@ class AssistantChat(QDialog):
             return f"➜ Pokaż {a[2]}"
         if a[0] == "learn":
             return f"👉 {a[3]}"
+        if a[0] == "cmd":
+            return {"remind": "📅 Dodaj do kalendarza", "restock": "🛒 Zamów braki…", "backup": "💾 Kopia zapasowa…",
+                    "new_sale": "➕ Nowa sprzedaż", "new_purchase": "➕ Nowy zakup", "new_client": "➕ Nowy klient",
+                    "new_production": "🏭 Nowa produkcja", "new_item": "➕ Nowa pozycja"}.get(a[1], a[1])
         return f"👉 {a[2] if len(a) > 2 else a[1]}"
 
     def _link(self, url) -> None:

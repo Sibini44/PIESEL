@@ -173,7 +173,7 @@ class WarehouseMixin:
         try:
             self.service.update_item(item.id, min_quantity=minimum)
             self.refresh()
-            self._status(f"Minimalny zapas: {item.name} → {minimum:.3f}")
+            self._status(f"Minimalny zapas: {item.name} → {fmt_qty(minimum)}")
         except (AttributeError, ValueError, ProductionError) as e:
             self._notify_error(str(e))
 
@@ -254,7 +254,7 @@ class WarehouseMixin:
 
     def _fmt_reserved(self, item) -> str:
         qty = self._reserved.get(item.id)
-        return "—" if not qty else f"{qty:.3f}"
+        return "—" if not qty else fmt_qty(qty)
 
 
     def _fifo_value(self, item):
@@ -273,7 +273,7 @@ class WarehouseMixin:
 
     def _fmt_on_order(self, item) -> str:
         qty = self._on_order.get(item.id)
-        return "—" if not qty else f"{qty:.3f}"
+        return "—" if not qty else fmt_qty(qty)
 
 
     def _stock_of(self, product_id: int):

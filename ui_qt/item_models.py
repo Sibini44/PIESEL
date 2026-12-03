@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 from PySide6.QtCore import QSortFilterProxyModel, Qt
 from PySide6.QtGui import QColor, QFont
+from .formatters import fmt_qty
 from .models import EditableColumn, EditableListTableModel
 
 
@@ -21,7 +22,7 @@ def parse_optional_text(value: Any) -> str:
     return str(value).strip()
 
 def parse_non_negative_float(value: Any) -> float:
-    number = float(str(value).strip().replace(",", "."))
+    number = float(str(value).strip().replace(" ", "").replace("\xa0", "").replace(" ", "").replace(",", "."))
     if number < 0:
         raise ValueError("Wartość nie może być ujemna.")
     return number
@@ -62,7 +63,7 @@ class ItemsModel(EditableListTableModel):
                     font = QFont()
                     font.setBold(True)
                     return font
-                return f"Do uzupełnienia: stan {item.stock_quantity:.3f}, minimum {item.min_quantity:.3f}"
+                return f"Do uzupełnienia: stan {fmt_qty(item.stock_quantity)}, minimum {fmt_qty(item.min_quantity)}"
         return super().data(index, role)
 
 class ItemsProxy(QSortFilterProxyModel):
@@ -92,7 +93,7 @@ ITEM_COLUMNS = [
     EditableColumn("Kod",   lambda i: i.sku,           field="sku",            parser=parse_required_text),
     EditableColumn("Nazwa", lambda i: i.name,          field="name",           parser=parse_required_text),
     EditableColumn("Typ",   lambda i: i.item_type,     field="item_type",      parser=parse_required_text),
-    EditableColumn("Stan",  lambda i: "—" if i.item_type == SERVICE else f"{i.stock_quantity:.3f}", field="stock_quantity", parser=parse_non_negative_float),
+    EditableColumn("Stan",  lambda i: "—" if i.item_type == SERVICE else fmt_qty(i.stock_quantity), field="stock_quantity", parser=parse_non_negative_float),
     EditableColumn("Jedn.", lambda i: i.unit,          field="unit",           parser=parse_optional_text),
-    EditableColumn("Min.",  lambda i: "—" if i.item_type == SERVICE else f"{i.min_quantity:.3f}", field="min_quantity", parser=parse_non_negative_float),
+    EditableColumn("Min.",  lambda i: "—" if i.item_type == SERVICE else fmt_qty(i.min_quantity), field="min_quantity", parser=parse_non_negative_float),
 ]

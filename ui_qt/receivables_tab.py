@@ -45,6 +45,8 @@ RECEIVABLE_LABELS = {
     "no_debts": "Nikt nie jest nic winien 🎉", "placeholder": "Zaznacz fakturę, aby zobaczyć wpłaty i rozliczyć należność.",
     "pay": "Dodaj wpłatę…", "del_pay": "Usuń wpłatę", "pay_date": "Data wpłaty", "no_payments": "Brak wpłat do tej faktury",
     "done_total": "Wpłacono", "open_total": "Do zapłaty razem",
+    "all_paid": "Wszystkie faktury są zapłacone 🎉\nNic nie czeka na wpłatę. Wybierz filtr „Wszystkie”, żeby zobaczyć historię.",
+    "none_late": "Nic nie jest po terminie 👏",
 }
 PAYABLE_LABELS = {
     "docs": "Zakupy", "doc": "Zakup", "party": "Dostawca", "open_docs": "Otwarte zakupy",
@@ -53,6 +55,8 @@ PAYABLE_LABELS = {
     "no_debts": "Nikomu nic nie jesteśmy winni 🎉", "placeholder": "Zaznacz zakup, aby zobaczyć płatności i go rozliczyć.",
     "pay": "Dodaj płatność…", "del_pay": "Usuń płatność", "pay_date": "Data płatności", "no_payments": "Brak płatności do tego zakupu",
     "done_total": "Zapłacono", "open_total": "Do zapłaty razem",
+    "all_paid": "Wszystkie zakupy są zapłacone 🎉\nNic nie czeka na płatność. Wybierz filtr „Wszystkie”, żeby zobaczyć historię.",
+    "none_late": "Żadna płatność nie jest po terminie 👏",
 }
 VIEWS = ["Faktury", "Klienci — kto ile winien"]
 STATUS_FILTERS = ["Do zapłaty", "Po terminie", "Częściowo opłacone", "Nieopłacone", "Opłacone", "Wszystkie"]
@@ -281,6 +285,12 @@ class ReceivablesView(QWidget):
         self._status = QComboBox()
         self._status.addItems(STATUS_FILTERS)
         self._status.currentIndexChanged.connect(self._on_filter_changed)
+
+        def _filtered_empty() -> str | None:
+            if self._search.text().strip():
+                return None
+            return {"Do zapłaty": L["all_paid"], "Nieopłacone": L["all_paid"], "Po terminie": L["none_late"]}.get(self._status.currentText())
+        self.table.set_filtered_empty_text(_filtered_empty)
         self._count = QLabel("")
         self._count.setObjectName("subtitle")
 

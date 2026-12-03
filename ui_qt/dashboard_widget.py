@@ -472,6 +472,10 @@ class DashboardWidget(QWidget):
         axis_y.setLabelFormat("%.0f")
         chart.addAxis(axis_y, Qt.AlignLeft)
         series.attachAxis(axis_y)
+        values = [v for _n, _c, vals in sets for v in vals] or [0.0]
+        lo, hi = min(0.0, min(values)), max(0.0, max(values))
+        axis_y.setRange(lo, hi if hi > lo else lo + 1)
+        axis_y.applyNiceNumbers()           # okragle podzialki (0, 200, 400…) zamiast 132, 264, 396…
 
     def _fill_pnl(self, chart: QChart, labels: list[str],
                   rev: list[float], pur: list[float], pnl: list[float]) -> None:
@@ -505,3 +509,8 @@ class DashboardWidget(QWidget):
         chart.addAxis(axis_y, Qt.AlignLeft)
         for ser in (s_rev, s_pur, s_pnl):
             ser.attachAxis(axis_y)
+        # zakres ze WSZYSTKICH serii (zakupy i ujemny wynik tez), potem okragle podzialki
+        values = [v for data in (rev, pur, pnl) for v in data] or [0.0]
+        lo, hi = min(0.0, min(values)), max(0.0, max(values))
+        axis_y.setRange(lo, hi if hi > lo else lo + 1)
+        axis_y.applyNiceNumbers()
