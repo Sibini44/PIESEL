@@ -225,7 +225,7 @@ class SkillsMixin:
             prev_end = first - timedelta(days=1)
             m_now, m_prev = rev(first, today), rev(prev_end.replace(day=1), prev_end)
             y_now = rev(date(today.year, 1, 1), today)
-            low = conn.execute("SELECT name FROM items WHERE item_type!='usluga' AND min_quantity>0 AND stock_quantity<=min_quantity").fetchall()
+            low = conn.execute("SELECT name FROM items WHERE item_type!='usluga' AND min_quantity>0 AND stock_quantity<min_quantity-1e-9").fetchall()
         ov = self._overview()
         lines = [f"Ten miesiąc: {f(m_now)} sprzedaży (poprzedni: {f(m_prev)}).", f"Od początku roku: {f(y_now)}."]
         if ov is not None:

@@ -4,13 +4,13 @@ from mini_erp.database import connect
 
 
 def find_low_stock_items() -> list:
-    """Pozycje, ktorym ustawiono prog (min_quantity > 0) i ktore go osiagnely lub przebily."""
+    """Pozycje, ktorym ustawiono prog (min_quantity > 0) i ktore spadly ponizej niego (rowno z minimum = jeszcze ok)."""
     with connect() as conn:
         return conn.execute(
             """
             SELECT id, name, stock_quantity, unit, min_quantity
             FROM items
-            WHERE min_quantity > 0 AND stock_quantity <= min_quantity AND item_type != 'usluga'
+            WHERE min_quantity > 0 AND stock_quantity < min_quantity - 1e-9 AND item_type != 'usluga'
             """
         ).fetchall()
 

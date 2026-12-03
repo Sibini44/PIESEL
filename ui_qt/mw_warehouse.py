@@ -152,7 +152,7 @@ class WarehouseMixin:
         if target is None:
             return
         missing = None
-        if (target.min_quantity or 0) > 0 and target.stock_quantity < target.min_quantity:
+        if (target.min_quantity or 0) > 0 and target.stock_quantity < target.min_quantity - 1e-9:
             missing = target.min_quantity - target.stock_quantity
         self._open_purchase_dialog(items, target, missing)
 

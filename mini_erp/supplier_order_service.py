@@ -78,7 +78,7 @@ class SupplierOrderService:
         return {r["item_id"]: float(r["qty"]) for r in rows}
 
     def restock_suggestions(self) -> list[RestockLine]:
-        """Pozycje do dokupienia: stan <= minimum (min > 0) albo rezerwacje > stan.
+        """Pozycje do dokupienia: stan < minimum (min > 0) albo rezerwacje > stan.
         Ilosc = minimum + rezerwacje - stan - to, co jest juz w drodze."""
         from mini_erp.customer_order_service import CustomerOrderService
         reserved = CustomerOrderService().reserved_quantities()
@@ -100,7 +100,7 @@ class SupplierOrderService:
         for it in items:
             stock, minimum = float(it["stock_quantity"]), float(it["min_quantity"] or 0)
             res = reserved.get(it["id"], 0.0)
-            low = minimum > 0 and stock <= minimum
+            low = minimum > 0 and stock < minimum - 1e-9
             if not (low or res > stock):
                 continue
             missing = minimum + res - stock - on_order.get(it["id"], 0.0)

@@ -32,10 +32,10 @@ def parse_non_negative_float(value: Any) -> float:
 # ---------------------------------------------------------------------------
 
 def is_low_stock(item) -> bool:
-    """Pozycja do uzupełnienia: ma ustawiony próg i stan jest na nim lub poniżej
+    """Pozycja do uzupełnienia: ma ustawiony próg i stan spadł poniżej niego (równo z progiem = ok)
     (ta sama reguła co alert w erp_checks.find_low_stock_items; usługi pomijamy)."""
     return (item.item_type != "usluga" and (item.min_quantity or 0) > 0
-            and item.stock_quantity <= item.min_quantity)
+            and item.stock_quantity < item.min_quantity - 1e-9)
 
 class ItemsModel(EditableListTableModel):
     """Magazyn: kolumny wyceny (ostatnie dwie) wyrównane do prawej, a stan

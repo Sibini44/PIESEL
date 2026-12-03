@@ -277,7 +277,7 @@ class WarehouseTileView(QListWidget):
                 status, qty_text, chip = "service", "usługa", ""
             else:
                 qty_text = f"{fmt_qty_short(qty)} {unit_txt}".strip()
-                if min_qty > 0 and qty <= min_qty:
+                if min_qty > 0 and qty < min_qty - 1e-9:
                     status, chip = "low", f"do uzupełnienia · min. {fmt_qty_short(min_qty)}"
                 elif qty <= 0:
                     status, chip = "empty", "brak na stanie"
@@ -351,7 +351,7 @@ class WarehouseTileView(QListWidget):
             if self._only_low and not (
                 getattr(obj, "item_type", "") != "usluga"
                 and (getattr(obj, "min_quantity", 0) or 0) > 0
-                and obj.stock_quantity <= obj.min_quantity
+                and obj.stock_quantity < obj.min_quantity - 1e-9
             ):
                 hidden = True
             list_item.setHidden(hidden)

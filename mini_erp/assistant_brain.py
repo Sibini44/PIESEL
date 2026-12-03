@@ -604,7 +604,7 @@ class Brain(SkillsMixin):
         except Exception:
             reserved = 0.0
         st, unit = float(r["stock_quantity"]), r["unit"] or ""
-        low = r["min_quantity"] and st < float(r["min_quantity"])
+        low = r["min_quantity"] and st < float(r["min_quantity"]) - 1e-9
         lines = [f"{r['name']} ({r['sku']}): {_qty(st)} {unit}".strip()]
         if reserved > EPS:
             lines.append(f"Zarezerwowane: {_qty(reserved)}, wolne: {_qty(max(0.0, st - reserved))}.")
@@ -637,7 +637,7 @@ class Brain(SkillsMixin):
         urgent = [r for r in rows if r.daily_use > 0 and r.days_left <= r.lead_days]
         with connect() as conn:
             below = conn.execute("SELECT name, stock_quantity, min_quantity, unit FROM items WHERE item_type != 'usluga' "
-                                 "AND min_quantity > 0 AND stock_quantity <= min_quantity ORDER BY name").fetchall()
+                                 "AND min_quantity > 0 AND stock_quantity < min_quantity - 1e-9 ORDER BY name").fetchall()
         if not urgent and not below:
             return Answer(P.wrap("good", "Nic nie kończy się szybciej, niż dojdzie dostawa, i nic nie jest poniżej minimum."), "happy",
                           actions=[("tab", "prognoza")])
