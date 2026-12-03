@@ -113,21 +113,42 @@ class PieselTableView(QTableView):
             return
         self._layout_ready = True
         header = self.horizontalHeader()
+        self._default_state = header.saveState()
         raw = QSettings("PIESEL", "ui_layout").value(self._layout_key)
         if isinstance(raw, (QByteArray, bytes)) and header.count() > 0:
             try:
                 header.restoreState(QByteArray(raw))
             except Exception:
                 _log.warning("Zignorowany blad", exc_info=True)
+            # Po ułożeniu okna sprawdź, czy zapamiętane szerokości mieszczą się w tabeli
+            QTimer.singleShot(0, self._drop_overflowing_layout)
         for sig in (header.sectionResized, header.sectionMoved, header.sortIndicatorChanged):
             sig.connect(lambda *_: self._save_timer.start())
+
+    def _drop_overflowing_layout(self) -> None:
+        """Zapamiętany układ z szerszego okna potrafi wypchnąć kolumny poza ekran
+        (poziomy pasek, ucięte „Koszt FIFO”/„Marża”). Wtedy wracamy do układu
+        domyślnego, który zawsze dopasowuje się do szerokości tabeli."""
+        header = self.horizontalHeader()
+        width = self.viewport().width()
+        if width <= 50:
+            return
+        used = sum(header.sectionSize(i) for i in range(header.count()) if not header.isSectionHidden(i))
+        if used > width * 1.05:
+            _log.info("Układ tabeli %s nie mieści się - przywracam domyślny", self._layout_key)
+            QSettings("PIESEL", "ui_layout").remove(self._layout_key)
+            header.restoreState(self._default_state)
 
     def _save_layout(self) -> None:
         QSettings("PIESEL", "ui_layout").setValue(self._layout_key, self.horizontalHeader().saveState())
 
     def reset_layout(self) -> None:
         QSettings("PIESEL", "ui_layout").remove(self._layout_key)
-        self.horizontalHeader().resizeSections(QHeaderView.ResizeToContents)
+        default = getattr(self, "_default_state", None)
+        if default is not None:
+            self.horizontalHeader().restoreState(default)
+        else:
+            self.horizontalHeader().resizeSections(QHeaderView.ResizeToContents)
 
     # ------------------------------------------------------------------
     # Eksport widoku do CSV (z uwzglednieniem filtrow, sortowania i kolejnosci kolumn)

@@ -39,6 +39,18 @@ def _last_n_months(n: int = 6) -> list[str]:
     return month_keys(n)
 
 
+_MONTH_SHORT = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
+
+
+def _month_labels(months: list[str]) -> list[str]:
+    """'2026-07' -> 'lip'; przy styczniu i na pierwszej pozycji dopisuje rok ('sty 27')."""
+    out = []
+    for i, m in enumerate(months):
+        name = _MONTH_SHORT[int(m[5:7]) - 1]
+        out.append(f"{name} {m[2:4]}" if i == 0 or m[5:7] == "01" else name)
+    return out
+
+
 def _fetch_monthly(query: str, months: list[str]) -> list[float]:
     with connect() as conn:
         raw = {
@@ -64,14 +76,25 @@ class _KpiCard(QFrame):
         self._title.setStyleSheet("color:rgba(255,255,255,210);font-size:12px;font-weight:600;background:transparent;")
         self._value = QLabel("—")
         self._value.setStyleSheet("color:#fff;font-size:24px;font-weight:700;background:transparent;")
+        self._detail = QLabel("")
+        self._detail.setStyleSheet("color:rgba(255,255,255,200);font-size:11px;background:transparent;")
+        self._detail.setWordWrap(True)
+        self._detail.hide()
         lay.addWidget(self._title)
         lay.addWidget(self._value)
+        lay.addWidget(self._detail)
 
     def set_color(self, color: str) -> None:
         self.setStyleSheet(f"QFrame{{background:{color};border-radius:10px;}}")
 
     def set_value(self, text: str) -> None:
         self._value.setText(text)
+
+    def set_detail(self, text: str, tooltip: str = "") -> None:
+        """Mala linia pod kwota (np. procent, objasnienie) - kwota zostaje czytelna."""
+        self._detail.setText(text)
+        self._detail.setVisible(bool(text))
+        self.setToolTip(tooltip)
 
 
 class DashboardWidget(QWidget):
@@ -276,7 +299,7 @@ class DashboardWidget(QWidget):
     def refresh(self) -> None:
         self._refresh_kpi()
         months = _last_n_months(6)
-        labels = [m[5:] for m in months]  # tylko MM
+        labels = _month_labels(months)
 
         rev_data = _fetch_monthly(
             "SELECT strftime('%Y-%m',created_at) AS m, SUM(total) FROM sales_net GROUP BY m", months
@@ -313,6 +336,9 @@ class DashboardWidget(QWidget):
         self._kpi[0].set_value(_money(float(rev)))
         self._kpi[1].set_value(_money(float(pur)))
         self._kpi[2].set_value(_money(profit))
+        self._kpi[2].set_detail("przychód − wszystkie zakupy w roku",
+                                "Wynik kasowy: od przychodu odejmujemy wszystkie zakupy w tym roku, także materiały, "
+                                "które jeszcze leżą w magazynie. Dlatego może być na minusie, gdy marża jest dodatnia.")
         self._kpi[2].set_color("#16a34a" if profit >= 0 else "#dc2626")
 
     def _refresh_finance(self, months: list[str], labels: list[str]) -> None:
@@ -327,8 +353,14 @@ class DashboardWidget(QWidget):
         self._fin[1].set_color("#dc2626" if ov.receivable_overdue > 0 else "#16a34a")
         self._fin[2].set_value(_money(ov.payable_total))
         self._fin[2].set_color("#dc2626" if ov.payable_overdue > 0 else "#d97706")
-        pct = f"  ({fmt_pct(ov.margin_year_pct)})" if ov.margin_year_pct is not None else ""
-        self._fin[3].set_value(_money(ov.margin_year) + pct)
+        self._fin[3].set_value(("~" if ov.margin_estimated else "") + _money(ov.margin_year))
+        detail = f"{fmt_pct(ov.margin_year_pct)} przychodu" if ov.margin_year_pct is not None else "brak danych"
+        if ov.margin_unknown_lines:
+            detail += f" · bez {ov.margin_unknown_lines} poz. o nieznanym koszcie"
+        self._fin[3].set_detail(detail,
+                                "Marża = przychód − koszt sprzedanego towaru (FIFO). Koszt produkcji własnej liczony jest "
+                                "ze zleceń produkcyjnych, a gdy ich brak - z receptury. ~ oznacza, że część kosztu "
+                                "jest szacowana. Pozycje bez zakupu i bez receptury są pomijane.")
         self._fin[3].set_color("#7c3aed" if ov.margin_year >= 0 else "#dc2626")
 
         notes = []
@@ -339,7 +371,8 @@ class DashboardWidget(QWidget):
         if ov.late_orders:
             notes.append(f"zamówienia klientów po terminie realizacji: {ov.late_orders}")
         if ov.margin_unknown_lines:
-            notes.append(f"pozycje sprzedaży bez ceny zakupu (poza marżą): {ov.margin_unknown_lines}")
+            notes.append(f"pozycje sprzedaży bez kosztu - brak zakupu i receptury, pominięte w marży: "
+                         f"{ov.margin_unknown_lines} (dodaj recepturę albo zakup, żeby je policzyć)")
         self._fin_note.setText("⚠ " + "; ".join(notes) + "." if notes else "")
         self._fin_note.setVisible(bool(notes))
 

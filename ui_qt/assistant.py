@@ -457,14 +457,31 @@ class AssistantWidget(QWidget):
 
     # ---------------------------------------------------------------- wygląd / stany
 
+    COMPACT_SCALE = 0.6
+
+    def compact_on(self) -> bool:
+        return self._settings.value("compact", False, type=bool)
+
+    def set_compact(self, value: bool) -> None:
+        """Mniejsza postac - mniej zaslania tresc programu."""
+        self._settings.setValue("compact", bool(value))
+        self._pixmaps.clear()
+        self._sheets.clear()
+        self._set_state(self._state)
+        self.reposition()
+
+    def _px(self) -> int:
+        base = preset_width(self._preset)
+        return max(48, int(base * self.COMPACT_SCALE)) if self.compact_on() else base
+
     def _pixmap(self, state: str) -> QPixmap:
         if state not in self._pixmaps:
-            self._pixmaps[state] = load_avatar(state, preset=self._preset)
+            self._pixmaps[state] = load_avatar(state, self._px(), preset=self._preset)
         return self._pixmaps[state]
 
     def _sheet(self, name: str) -> list[QPixmap]:
         if name not in self._sheets:
-            self._sheets[name] = load_sheet(name, preset=self._preset)
+            self._sheets[name] = load_sheet(name, self._px(), preset=self._preset)
         return self._sheets[name]
 
     # ---------------------------------------------------------------- presety wyglądu
@@ -607,6 +624,21 @@ class AssistantWidget(QWidget):
         y = min(max(0, parent.height() - self.height() - bottom), max(0, parent.height() - self.height()))
         self.move(x, y)
         self.raise_()
+        QTimer.singleShot(0, self._update_mask)
+
+    def _update_mask(self) -> None:
+        """Widzet jest prostokatem wiekszym niz postac (miejsce na dymek). Bez maski jego
+        przezroczysta czesc przechwytywala klikniecia - przyciski pod nia nie dzialaly.
+        Maska = tylko awatar i (gdy widoczny) dymek."""
+        from PySide6.QtGui import QRegion
+        region = QRegion(self._avatar.geometry())
+        if self._bubble.isVisible():
+            region = region.united(QRegion(self._bubble.geometry()))
+        self.setMask(region)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_mask()
 
     def reset_position(self) -> None:
         self._settings.remove("margin_right")
@@ -661,6 +693,7 @@ class AssistantWidget(QWidget):
         self._bubble_action = action
         self._bubble.setText(text + ("\n▸ kliknij, aby przejść" if action else ""))
         self._bubble.show()
+        self.reposition()                       # dymek zmienia rozmiar widzetu - przelicz polozenie i maske
         self._set_state(mood if mood in STATES else "talk")
         self._hide_timer.start(seconds * 1000)
         self._last_spoken = time.time()
@@ -901,6 +934,12 @@ class AssistantWidget(QWidget):
         self._bubble.hide()
         self._bubble_action = None
         self._set_state("idle")
+        self._update_mask()
+
+    def hide_greeting(self) -> None:
+        """Chowa powitanie po kilku sekundach - chyba że w międzyczasie powiedziała coś nowego."""
+        if self._bubble.isVisible() and time.time() - self._last_spoken >= 5.5:
+            self._hide_bubble()
 
     # ---------------------------------------------------------------- klik
 
@@ -991,6 +1030,10 @@ class AssistantWidget(QWidget):
         tips.setCheckable(True)
         tips.setChecked(self.tips_enabled())
         tips.toggled.connect(self.set_tips_enabled)
+        compact = menu.addAction("🔍  Mniejsza postać (mniej zasłania)")
+        compact.setCheckable(True)
+        compact.setChecked(self.compact_on())
+        compact.toggled.connect(self.set_compact)
         menu.addAction("↺  Przywróć położenie").triggered.connect(self.reset_position)
         menu.addAction("Ukryj asystentkę").triggered.connect(lambda: self.set_enabled(False))
         menu.exec(self._avatar.mapToGlobal(QPoint(0, self._avatar.height())))

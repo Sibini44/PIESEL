@@ -62,6 +62,7 @@ class CostingResult:
     sales: list[SaleCost] = field(default_factory=list)
     layers: dict[int, list[Layer]] = field(default_factory=dict)   # {item_id: pozostale partie}
     avg_cost: dict[int, float] = field(default_factory=dict)       # srednia wazona cena zakupu
+    std_cost: dict[int, float] = field(default_factory=dict)       # koszt zastepczy: zakup albo receptura
     issues: dict[int, float] = field(default_factory=dict)         # {id pozycji RW: koszt FIFO rozchodu}
 
     def stock_value(self, item_id: int) -> float:
@@ -84,12 +85,41 @@ class CostingResult:
                 status = "est"
             left -= used
         if left > EPS:
-            if item_id in self.avg_cost:
-                value += left * self.avg_cost[item_id]
+            fallback = self.std_cost.get(item_id, self.avg_cost.get(item_id))
+            if fallback is not None:
+                value += left * fallback
                 status = "est" if status == "ok" else status
             else:
                 status = "unknown"
         return value, status
+
+
+def standard_costs(avg_cost: dict[int, float],
+                   recipes: dict[int, list[tuple[int, float, float]]]) -> dict[int, float]:
+    """Koszt jednostkowy "zastepczy" kazdej pozycji: srednia cena zakupu, a dla pozycji nigdy
+    niekupowanych - suma materialow z receptury (material * ilosc * (1 + odpad%)), rekurencyjnie.
+    Pozycja trafia do wyniku tylko, gdy da sie policzyc koszt WSZYSTKICH skladnikow - inaczej
+    zanizony koszt dalby falszywie wysoka marze."""
+    out: dict[int, float] = dict(avg_cost)
+
+    def calc(item_id: int, seen: frozenset) -> float | None:
+        if item_id in out:
+            return out[item_id]
+        lines = recipes.get(item_id)
+        if not lines or item_id in seen:
+            return None
+        total = 0.0
+        for material_id, qty, waste in lines:
+            c = calc(material_id, seen | {item_id})
+            if c is None:
+                return None
+            total += c * qty * (1 + waste / 100)
+        out[item_id] = total
+        return total
+
+    for pid in recipes:
+        calc(pid, frozenset())
+    return out
 
 
 class CostingService:
@@ -101,8 +131,11 @@ class CostingService:
       * produkcja zdejmuje partie materialow (FIFO) i tworzy partie wyrobu o koszcie materialow,
       * sprzedaz zdejmuje najstarsze partie.
     Gdy partii zabraknie (np. stan poczatkowy wpisany recznie, przyjecie zewnetrzne, korekta stanu),
-    brakujaca ilosc dostaje koszt z sredniej wazonej ceny zakupu pozycji (oznaczone jako szacunek);
-    bez zadnych zakupow koszt to 0 (oznaczone jako brak ceny). Uslugi: koszt 0.
+    brakujaca ilosc dostaje koszt zastepczy (oznaczony jako szacunek):
+      1. srednia wazona cena zakupu pozycji,
+      2. a gdy pozycji nigdy nie kupowano (produkcja wlasna) - koszt materialow z receptury
+         (rekurencyjnie dla polproduktow, z odpadem %).
+    Bez zakupow i bez kompletnej receptury koszt to 0 (oznaczone jako brak ceny). Uslugi: koszt 0.
     """
 
     def compute(self) -> CostingResult:
@@ -146,6 +179,12 @@ class CostingService:
                     "SELECT item_id, SUM(total) AS cost, SUM(quantity) AS qty FROM purchases GROUP BY item_id"):
                 if r["qty"] and r["qty"] > 0:
                     avg_cost[r["item_id"]] = float(r["cost"]) / float(r["qty"])
+            recipes: dict[int, list[tuple[int, float, float]]] = {}
+            for r in connection.execute(
+                    "SELECT product_id, material_id, quantity_per_unit, COALESCE(waste_percent, 0) AS w FROM recipe_lines"):
+                recipes.setdefault(r["product_id"], []).append(
+                    (r["material_id"], float(r["quantity_per_unit"]), float(r["w"])))
+        std_cost = standard_costs(avg_cost, recipes)
 
         events.sort(key=lambda e: (e[0] or "", _KIND_ORDER[e[1]], e[2]))
         layers: dict[int, list[Layer]] = {}
@@ -169,8 +208,8 @@ class CostingService:
                     pile.pop(0)
             if need > EPS:                       # brak partii
                 est += need
-                if item_id in avg_cost:
-                    cost += need * avg_cost[item_id]
+                if item_id in std_cost:
+                    cost += need * std_cost[item_id]
                 else:
                     unknown += need
             return cost, est, unknown
@@ -197,7 +236,7 @@ class CostingService:
                     continue
                 back_cost = 0.0
                 if row["restock"] and row["quantity"] > 0 and item["item_type"] != SERVICE_TYPE:
-                    unit = unit_cost_of_sale.get(row["sale_id"], avg_cost.get(row["product_id"], 0.0))
+                    unit = unit_cost_of_sale.get(row["sale_id"], std_cost.get(row["product_id"], 0.0))
                     back_cost = row["quantity"] * unit
                     layers.setdefault(row["product_id"], []).append(Layer(row["quantity"], unit))
                 # pozycja ujemna w dniu korekty: cofa przychod i (przy przyjeciu na magazyn) koszt
@@ -220,6 +259,7 @@ class CostingService:
                     row["quantity"], float(row["total"]), cost, est, unknown))
         result.layers = {k: [l for l in v if l.quantity > EPS] for k, v in layers.items()}
         result.avg_cost = avg_cost
+        result.std_cost = std_cost
         result.sales.sort(key=lambda s: (s.date, s.sale_id), reverse=True)
         return result
 

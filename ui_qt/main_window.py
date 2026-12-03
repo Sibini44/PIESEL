@@ -562,6 +562,8 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
     # Ladniejsze etykiety (z polskimi znakami) - same stale w constants.py
     # zostaja bez zmian, bo sluza jako klucze.
     _NAV_LABELS: dict[str, str] = {
+        TAB_DASHBOARD: "Pulpit",
+        TAB_TREASURY:  "Konta firmowe",
         TAB_SPRZEDAZ:  "Sprzedaż",
         TAB_NALEZNOSCI: "Należności",
         TAB_ZAMOWIENIA: "Zamówienia",
@@ -1326,6 +1328,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         hour = datetime.now().hour
         greet_kind = "event:greeting_morning" if hour < 11 else "event:greeting_day" if hour < 18 else "event:greeting_evening"
         QTimer.singleShot(1500, lambda: self.assistant.event(greet_kind, "happy"))
+        QTimer.singleShot(1500 + 6000, self.assistant.hide_greeting)     # powitanie nie wisi 14 s nad trescia
         QTimer.singleShot(12000, self._assistant_backup_check)
         QTimer.singleShot(7000, lambda: self.assistant.whats_new(
             "2026-11-rozszerzenia", "Nowości: kliknij mnie → „Wygląd” (własne postacie), „Zapytaj pieseła…” "

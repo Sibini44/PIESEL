@@ -18,6 +18,14 @@ def fmt_qty(value: float, decimals: int = 3) -> str:
     return s.replace(",", "\u202f").replace(".", ",")
 
 
+def fmt_qty_short(value: float, decimals: int = 3) -> str:
+    """Ilosc bez zbednych zer: 496,5 / 1 102 / 0,25 (kafelki, krotkie etykiety)."""
+    s = fmt_qty(value, decimals)
+    if "," in s:
+        s = s.rstrip("0").rstrip(",")
+    return "0" if s in ("", "-0") else s
+
+
 def fmt_pct(value: float) -> str:
     """Procent: '12,3%'."""
     return f"{value:.1f}%".replace(".", ",")

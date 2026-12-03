@@ -29,6 +29,10 @@ from PySide6.QtWidgets import (
 from mini_erp.models import MATERIAL, PRODUCT
 from mini_erp.paths import get_app_dir, resolve_data_path
 
+from .formatters import fmt_qty_short
+
+EMPTY_ROLE = Qt.UserRole + 1      # kafelek pozycji z zerowym stanem (rysowany przygaszony)
+
 # Katalog na kopie zdjęć produktów, trzymany obok bazy/aplikacji
 # (portable build — nie odwołujemy się do oryginalnej ścieżki użytkownika).
 # Katalog na kopie zdjęć produktów - obok bazy danych (get_app_dir(), tryb
@@ -122,7 +126,10 @@ class _TileDelegate(QStyledItemDelegate):
             pixmap = icon.pixmap(self.ICON_SIZE)
             px_rect = pixmap.rect()
             px_rect.moveCenter(icon_area.center())
+            if index.data(EMPTY_ROLE):
+                painter.setOpacity(0.35)          # pozycja z zerowym stanem - przygaszona
             painter.drawPixmap(px_rect, pixmap)
+            painter.setOpacity(1.0)
 
         text_top = icon_area.bottom() + self.ICON_TEXT_GAP
         text_rect = QRect(
@@ -186,8 +193,8 @@ class WarehouseTileView(QListWidget):
             if is_service:
                 label = f"{item.name}\nusługa"
             else:
-                label = f"{item.name}\n{qty:.3f} {unit}".strip()
-                label += f"\nmin. {min_qty:.3f}" if min_qty > 0 else "\nmin. —"
+                label = f"{item.name}\n{fmt_qty_short(qty)} {unit}".strip()
+                label += f"\nmin. {fmt_qty_short(min_qty)}" if min_qty > 0 else ""
             widget_item = QListWidgetItem(icon, label)
             widget_item.setData(Qt.UserRole, item.id)
             widget_item.setToolTip(f"{item.sku} — dwuklik: zmień zdjęcie · prawy przycisk lub F2: minimalny zapas")
@@ -195,6 +202,9 @@ class WarehouseTileView(QListWidget):
             # spójne z resztą UI: niski stan na czerwono (jeśli obiekt ma próg)
             if not is_service and min_qty > 0 and qty <= min_qty:
                 widget_item.setForeground(Qt.red)
+            elif not is_service and qty <= 0:
+                widget_item.setForeground(QColor(140, 140, 150))     # pusto - wyszarzone, nie wygląda jak towar na stanie
+            widget_item.setData(EMPTY_ROLE, not is_service and qty <= 0)
 
             self.addItem(widget_item)
         self._apply_filter()

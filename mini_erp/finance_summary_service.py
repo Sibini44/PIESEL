@@ -36,6 +36,7 @@ class Overview:
     margin_year: float = 0.0
     margin_year_pct: float | None = None
     margin_unknown_lines: int = 0
+    margin_estimated: bool = False      # czesc kosztu szacowana (koszt z receptury / sredniej ceny)
     stock_value_fifo: float = 0.0
     late_orders: int = 0
 
@@ -119,6 +120,7 @@ class FinanceSummaryService:
         out.margin_year = known_revenue - sum(s.cost for s in known)
         out.margin_year_pct = out.margin_year / known_revenue * 100 if known_revenue else None
         out.margin_unknown_lines = len(year_sales) - len(known)
+        out.margin_estimated = any(s.status == "est" for s in known)
 
         with connect() as conn:
             stock = conn.execute(

@@ -236,6 +236,8 @@ class SalesView(QWidget):
         header.setSectionsMovable(False)
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.Stretch)
+        # „Produkt” rozciąga się na resztę miejsca - poziomy pasek tylko by przeszkadzał
+        self.sale_lines_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         filter_bar = DateFilterBar(self.sales_proxy, search_placeholder="Szukaj (faktura, klient, produkt…)")
 
@@ -514,6 +516,8 @@ class SalesView(QWidget):
         total = 0.0
         margin = 0.0
         margin_base = 0.0
+        estimated = False
+        unknown = 0
         for row in range(self.sales_proxy.rowCount()):
             invoice = self.sales_model.row_object(self.sales_proxy.mapToSource(self.sales_proxy.index(row, 0)).row())
             count += 1
@@ -522,9 +526,17 @@ class SalesView(QWidget):
             if info is not None and info[1] != "unknown":
                 margin += invoice.total - info[0]
                 margin_base += invoice.total
+                estimated = estimated or info[1] == "est"
+            elif info is not None:
+                unknown += 1
         text = f"Faktur: {count}   ·   Razem netto: {fmt_currency(total)}"
         if margin_base:
-            text += f"   ·   Marża: {fmt_currency(margin)} ({fmt_pct(margin / margin_base * 100)})"
+            text += (f"   ·   Marża: {'~' if estimated else ''}{fmt_currency(margin)} "
+                     f"({fmt_pct(margin / margin_base * 100)})")
+        if unknown:
+            text += f"   ·   bez kosztu: {unknown} fakt."
+        self._summary.setToolTip("Marża = przychód − koszt sprzedanego towaru (FIFO, produkcja własna z receptury). "
+                                 "~ = część kosztu szacowana. Faktury z towarem bez zakupu i receptury są pominięte.")
         self._summary.setText(text)
 
     # ------------------------------------------------------------------
