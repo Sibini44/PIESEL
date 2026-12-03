@@ -57,7 +57,10 @@ def _period(value: str) -> str:
 
 
 def _unit_price(value: float) -> str:
-    return f"{value:.4f}".replace(".", ",") + " zł"
+    """Cena jednostkowa: 2 miejsca po przecinku, a wiecej tylko gdy cena ich wymaga (np. 0,0125 zł)."""
+    if abs(value - round(value, 2)) < 1e-9:
+        return fmt_currency(value)
+    return f"{value:.4f}".rstrip("0").replace(".", ",") + " zł"
 
 
 # ---------------------------------------------------------------------------

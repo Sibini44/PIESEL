@@ -7,6 +7,15 @@ uzywamy zawsze tych samych funkcji.
 """
 
 
+def fmt_date(value: str | None) -> str:
+    """Data z bazy (RRRR-MM-DD...) po polsku: 'DD.MM.RRRR'."""
+    try:
+        year, month, day = (value or "")[:10].split("-")
+        return f"{int(day):02d}.{int(month):02d}.{year}"
+    except ValueError:
+        return value or "—"
+
+
 def fmt_currency(value: float) -> str:
     """Kwota pieniezna: '1 234,56 zł' (spacja jako sep. tysiecy, przecinek dziesiętny)."""
     return f"{value:,.2f} zł".replace(",", " ").replace(".", ",").replace(" ", "\u202f")

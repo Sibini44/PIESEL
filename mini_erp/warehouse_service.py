@@ -49,7 +49,7 @@ class StockDoc:
     created_at: str
     lines_count: int
     total_qty: float
-    cost: float | None       # koszt FIFO rozchodu (tylko RW)
+    cost: float | None       # koszt FIFO rozchodu (RW; dla WZ liczony z kosztu sprzedazy w oknie)
 
 
 @dataclass

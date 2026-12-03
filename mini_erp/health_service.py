@@ -135,7 +135,7 @@ class HealthService:
             ("empty_sku", WARN, "Pozycje bez SKU", "Uzupełnij SKU — jest potrzebny m.in. do etykiet i kodów kreskowych.", "items", self._empty_sku),
             ("overdue_no_contact", INFO, "Dłużnicy bez danych kontaktowych", "Uzupełnij e-mail lub telefon w karcie klienta, żeby wysłać przypomnienie.", "clients", self._overdue_no_contact),
             ("no_terms", INFO, "Faktury bez ustawionego terminu płatności", "Program liczy termin domyślnie; ustaw własny w Należnościach, jeśli się różni.", "receivables", self._no_terms),
-            ("no_recipe", INFO, "Produkty bez receptury i bez zakupów", "Dodaj recepturę lub zakup — inaczej nie ma kosztu i nie da się ich wyprodukować.", "items", self._no_recipe),
+            ("no_recipe", INFO, "Produkty bez receptury i bez zakupów", "Bez receptury ani zakupu koszt liczy się jako 0 (marża 100%), a produkcja nie zużywa materiałów. Jeśli to nie tak — dodaj recepturę lub zakup.", "items", self._no_recipe),
         ]
         if not fast:
             c = [("integrity", ERROR, "Uszkodzenie pliku bazy (SQLite)", "Zrób kopię zapasową i przywróć ostatnią dobrą wersję.", "items", self._quick_check),

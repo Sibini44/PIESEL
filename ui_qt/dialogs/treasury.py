@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from ..formatters import fmt_currency, fmt_currency_signed
+from ..formatters import fmt_currency, fmt_currency_signed, fmt_date
 from ._common import BaseDialog, _NEG_COLOR, _POS_COLOR, _add_delete_shortcut, _item, _save_cancel_buttons, _style_table, ask_yes_no
 
 
@@ -379,7 +380,7 @@ class TreasuryTransactionsDialog(QDialog):
         for row, tx in enumerate(self._transactions):
             income = tx.direction == "przychod"
             color = _POS_COLOR if income else _NEG_COLOR
-            date_item = _item(tx.date)
+            date_item = _item(fmt_date(tx.date))
             date_item.setData(Qt.UserRole, tx.id)
             table.setItem(row, 0, date_item)
             table.setItem(row, 1, _item(tx.account_name))
@@ -539,15 +540,19 @@ class TreasuryTab(QWidget):
             f"QFrame#kpiCard {{ background-color: {color}; border-radius: 10px; }}"
         )
         card_layout = QVBoxLayout(card)
+        # na jasnym tle (np. zolta karta) bialy tekst jest nieczytelny - wtedy ciemny
+        bg = QColor(color)
+        light = (0.299 * bg.red() + 0.587 * bg.green() + 0.114 * bg.blue()) > 170
+        fg, fg_dim = ("#1f2937", "rgba(31,41,55,0.8)") if light else ("white", "rgba(255,255,255,0.85)")
         title_label = QLabel(title.upper())
-        title_label.setStyleSheet("color: rgba(255,255,255,0.85); font-size: 11px; font-weight: 600; letter-spacing: 0.5px;")
+        title_label.setStyleSheet(f"color: {fg_dim}; font-size: 11px; font-weight: 600; letter-spacing: 0.5px;")
         card_layout.addWidget(title_label)
         value_label = QLabel("—")
         value_font = value_label.font()
         value_font.setPointSize(value_font.pointSize() + 9)
         value_font.setBold(True)
         value_label.setFont(value_font)
-        value_label.setStyleSheet("color: white; font-size: 24px; font-weight: 700;")
+        value_label.setStyleSheet(f"color: {fg}; font-size: 24px; font-weight: 700;")
         card_layout.addWidget(value_label)
         return card, value_label
 
@@ -605,13 +610,13 @@ class TreasuryTab(QWidget):
             )
 
         transactions = self._svc.list_transactions()[: self.RECENT_TX_LIMIT]
-        self._last_tx_value.setText(transactions[0].date if transactions else "—")
+        self._last_tx_value.setText(fmt_date(transactions[0].date) if transactions else "—")
 
         self._tx_preview.setRowCount(len(transactions))
         for row, tx in enumerate(transactions):
             income = tx.direction == "przychod"
             color = _POS_COLOR if income else _NEG_COLOR
-            self._tx_preview.setItem(row, 0, _item(tx.date))
+            self._tx_preview.setItem(row, 0, _item(fmt_date(tx.date)))
             self._tx_preview.setItem(row, 1, _item(tx.account_name))
             self._tx_preview.setItem(row, 2, _item("Przychód" if income else "Koszt", color))
             self._tx_preview.setItem(

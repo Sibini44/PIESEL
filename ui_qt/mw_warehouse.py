@@ -209,21 +209,15 @@ class WarehouseMixin:
 
 
     def _product_unit_cost(self, product_id: int) -> float | None:
-        """Koszt jednostkowy produktu: srednia cena zakupu, a gdy produkt nie byl kupowany -
-        suma kosztow materialow z receptury (None, gdy jakiemus materialowi brakuje ceny,
-        zeby nie pokazywac zanizonego kosztu i falszywej marzy)."""
-        avg = self._item_avg_cost.get(product_id)
-        if avg is not None:
-            return avg
-        lines = self._recipes_by_product.get(product_id)
-        if not lines:
-            return None
-        return self._component_cost(product_id)
+        """Koszt jednostkowy produktu (Cennik): srednia cena zakupu, a gdy produkt nie byl kupowany -
+        suma kosztow materialow z receptury. Jak w marzy FIFO: czego nie da sie wycenic (brak zakupu
+        i receptury, skladnik bez ceny), liczy sie jako 0."""
+        return self._component_cost(product_id, missing_zero=True) or 0.0
 
 
-    def _component_cost(self, item_id: int, _seen: tuple = ()) -> float | None:
+    def _component_cost(self, item_id: int, _seen: tuple = (), missing_zero: bool = False) -> float | None:
         """Koszt jednostkowy skladnika: srednia cena zakupu, a dla polproduktu - koszt jego receptury
-        (rekurencyjnie, z odpadem %). None, gdy czegos brakuje w wycenie."""
+        (rekurencyjnie, z odpadem %). None, gdy czegos brakuje w wycenie (missing_zero=True: brak = 0)."""
         avg = self._item_avg_cost.get(item_id)
         if avg is not None:
             return avg
@@ -233,9 +227,11 @@ class WarehouseMixin:
         waste = getattr(self, "_recipe_waste", {})
         total = 0.0
         for line in lines:
-            price = self._component_cost(line.material_id, _seen + (item_id,))
+            price = self._component_cost(line.material_id, _seen + (item_id,), missing_zero)
             if price is None:
-                return None
+                if not missing_zero:
+                    return None
+                price = 0.0
             total += price * line.quantity_per_unit * (1 + waste.get(line.id, 0.0) / 100)
         return total
 
@@ -582,14 +578,22 @@ class WarehouseMixin:
         from types import SimpleNamespace
         from .sales_grouping import group_invoices
         main = next((w.name for w in self.warehouse_service.list_warehouses() if w.is_main), "Magazyn główny")
+        costs = self._wz_line_costs()
         docs = []
         for inv in group_invoices(self.sales_service.list_sales()):
             docs.append(SimpleNamespace(
                 id=-(len(docs) + 1), number=inv.invoice_number.replace("FV", "WZ", 1), doc_type="WZ",
                 warehouse=main, to_warehouse="", reason=f"Odbiorca: {inv.client_name}",
                 note=f"do faktury {inv.invoice_number}", created_at=str(inv.created_at or ""),
-                lines_count=len(inv.lines), total_qty=sum(l.quantity for l in inv.lines), cost=None, invoice=inv))
+                lines_count=len(inv.lines), total_qty=sum(l.quantity for l in inv.lines),
+                cost=sum(costs.get(l.id, 0.0) for l in inv.lines) if costs else None, invoice=inv))
         return docs
+
+
+    def _wz_line_costs(self) -> dict:
+        """{id sprzedazy: koszt FIFO} z ostatniego przeliczenia (pusty, gdy jeszcze nie liczone)."""
+        costing = getattr(self, "_costing", None)
+        return {s.sale_id: s.cost for s in costing.sales} if costing is not None else {}
 
 
     def _item_catalog(self) -> dict:
@@ -604,8 +608,10 @@ class WarehouseMixin:
         if doc is None:
             return []
         cat = self._item_catalog()
+        costs = self._wz_line_costs()
         return [SimpleNamespace(sku=cat.get(l.product_id, ("", ""))[0], name=l.product_name,
-                                unit=cat.get(l.product_id, ("", ""))[1], quantity=l.quantity, cost=None)
+                                unit=cat.get(l.product_id, ("", ""))[1], quantity=l.quantity,
+                                cost=costs.get(l.id) if costs else None)
                 for l in doc.invoice.lines]
 
 

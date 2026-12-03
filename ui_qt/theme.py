@@ -214,10 +214,56 @@ class ThemeManager:
         self.storage_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+_ARROW_SVG = {
+    "up":   '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6">'
+            '<path d="M1 5 L5 1 L9 5" fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "down": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6">'
+            '<path d="M1 1 L5 5 L9 1" fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+}
+
+
+def _arrow_files(color: str, dim: str) -> dict[str, str]:
+    """Strzalki do list rozwijanych i pol liczbowych w kolorze motywu. QSS przyjmuje tylko pliki,
+    a po nadaniu polom wlasnej ramki Qt przestaje rysowac natywne strzalki - stad male SVG
+    zapisywane do folderu tymczasowego. Zwraca sciezki (z ukosnikami) do uzycia w url(...)."""
+    import tempfile
+    out: dict[str, str] = {}
+    folder = Path(tempfile.gettempdir()) / "piesel_ui"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for key, col in (("", color), ("_dim", dim)):
+            for name, svg in _ARROW_SVG.items():
+                f = folder / f"arrow_{name}_{''.join(ch for ch in col if ch.isalnum())}.svg"
+                if not f.exists():
+                    f.write_text(svg.replace("{c}", col), encoding="utf-8")
+                out[name + key] = f.as_posix()
+    except OSError:
+        return {}
+    return out
+
+
 def build_stylesheet(theme: Theme) -> str:
     """Generuje arkusz QSS na podstawie kolorow motywu. Kafelki statystyk sa
     stylowane osobno bezposrednio na widzetach (rotacja kolorow), wiec nie
     ma ich tutaj."""
+    return _base_stylesheet(theme) + _arrows_stylesheet(theme)
+
+
+def _arrows_stylesheet(theme: Theme) -> str:
+    a = _arrow_files(theme.muted_text, theme.border)
+    if not a:
+        return ""
+    return f"""
+QComboBox::down-arrow {{ image: url("{a['down']}"); width: 10px; height: 6px; }}
+QComboBox::down-arrow:on {{ image: url("{a['up']}"); }}
+QAbstractSpinBox::up-arrow {{ image: url("{a['up']}"); width: 9px; height: 5px; }}
+QAbstractSpinBox::down-arrow {{ image: url("{a['down']}"); width: 9px; height: 5px; }}
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off {{ image: url("{a['up_dim']}"); }}
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {{ image: url("{a['down_dim']}"); }}
+"""
+
+
+def _base_stylesheet(theme: Theme) -> str:
     return f"""
 QMainWindow, QDialog {{
     background: {theme.background};
@@ -304,6 +350,27 @@ QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox {{
 QComboBox::drop-down {{
     border: none;
     width: 20px;
+}}
+QDoubleSpinBox, QSpinBox {{
+    padding-right: 22px;
+}}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+    subcontrol-origin: border;
+    width: 18px;
+    border: none;
+    border-left: 1px solid {theme.border};
+    background: transparent;
+}}
+QAbstractSpinBox::up-button {{
+    subcontrol-position: top right;
+    border-top-right-radius: 4px;
+}}
+QAbstractSpinBox::down-button {{
+    subcontrol-position: bottom right;
+    border-bottom-right-radius: 4px;
+}}
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
+    background: {theme.header_background};
 }}
 QComboBox QAbstractItemView {{
     background: {theme.panel_background};

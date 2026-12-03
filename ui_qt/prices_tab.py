@@ -179,7 +179,7 @@ class PricesView(QWidget):
 
         info = QLabel("Cena z cennika wstawia się sama w oknie „Nowa sprzedaż”. Cena klienta ma pierwszeństwo "
                       "przed ogólną. Marża liczona jest od kosztu produktu: średniej ceny zakupu albo kosztu "
-                      "materiałów z receptury.")
+                      "materiałów z receptury (towar bez zakupu i receptury ma koszt 0).")
         info.setObjectName("subtitle")
         info.setWordWrap(True)
 
