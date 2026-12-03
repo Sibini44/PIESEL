@@ -1,0 +1,2 @@
+# Pliki .bat zawsze z koncami linii Windows (cmd zle czyta same LF)
+*.bat text eol=crlf
