@@ -8,7 +8,10 @@ Rodzaje wpisów (`kind`):
   tip            - wskazówka pokazywana cyklicznie
   fun            - ciekawostka / miły tekst pokazywany cyklicznie
   event:<klucz>  - reakcja na zdarzenie (greeting_morning/day/evening, sale, production, backup)
-  tab:<zakładka> - wskazówka pokazywana raz przy pierwszym wejściu na zakładkę"""
+  tab:<zakładka> - wskazówka pokazywana raz przy pierwszym wejściu na zakładkę
+
+Opcjonalne pole `persona`: "piesel" albo "asystentka" - wpis pokazuje się tylko przy tej postaci
+(np. psie żarty tylko u Piesełka, a „tęskniłam” tylko u asystentki). Bez pola - u obu."""
 from __future__ import annotations
 
 import json
@@ -63,9 +66,10 @@ DEFAULT_ENTRIES: list[dict] = [
 
 # Dopisywane raz do istniejących plików messages.json (settings["defaults_version"] < 2),
 # żeby aktualizacja nie nadpisywała ani nie dublowała tego, co użytkownik już zmienił.
-DEFAULTS_VERSION = 3
+DEFAULTS_VERSION = 4
 DEFAULT_ENTRIES_V3: list[dict] = [
-    {"kind": "event:welcome_back", "text": "Witaj z powrotem! 🐶 Tęskniłem. Gdybyś potrzebował listy spraw, kliknij tutaj."},
+    {"kind": "event:welcome_back", "text": "Witaj z powrotem! 🐶 Tęskniłem. Gdybyś potrzebował listy spraw, kliknij tutaj.",
+     "persona": "piesel"},
     {"kind": "event:summary", "text": "Podsumowanie dnia: sprzedaży {sales}, produkcji {production}.\nNa liście do zrobienia: {todo}. Pamiętaj o kopii zapasowej 💾"},
     {"kind": "event:milestone", "text": "To już {n}. {what} dzisiaj! 🔥 Tak trzymać!"},
     {"kind": "tip", "text": "Ctrl+Alt+F włącza tryb skupienia — wtedy milczę, aż go wyłączysz."},
@@ -73,9 +77,9 @@ DEFAULT_ENTRIES_V3: list[dict] = [
 ]
 DEFAULT_ENTRIES_V2: list[dict] = [
     # --- wskazówki o programie ---
-    {"kind": "tip", "text": "Kliknij mnie i wybierz „Zapytaj pieseła…” — to szybkie wyszukiwanie klientów, faktur i pozycji."},
+    {"kind": "tip", "text": "Kliknij mnie i wybierz „Zapytaj…” — to szybkie wyszukiwanie klientów, faktur i pozycji."},
     {"kind": "tip", "text": "W menu pod moim kliknięciem jest „Wygląd”: możesz wgrać własne postacie jako presety."},
-    {"kind": "tip", "text": "Chcesz, żebym milczał? Kliknij mnie i wybierz „Wycisz na godzinę” albo do końca dnia."},
+    {"kind": "tip", "text": "Chcesz, żebym milczał? Kliknij mnie i wybierz „Wycisz na godzinę” albo do końca dnia.", "persona": "piesel"},
     {"kind": "tip", "text": "Moje teksty i głosy możesz zmienić w „Edytuj teksty i głosy…” — dopisz własne wskazówki dla zespołu."},
     {"kind": "tip", "text": "W „Co dziś do zrobienia” kliknięcie pozycji otwiera od razu listę z właściwym filtrem."},
     {"kind": "tip", "text": "W sprzedaży i magazynie sortujesz tabelę kliknięciem w nagłówek kolumny, a program to zapamięta."},
@@ -93,11 +97,28 @@ DEFAULT_ENTRIES_V2: list[dict] = [
     {"kind": "fun", "text": "Słowo „bank” pochodzi od włoskiego „banco” — ławy, przy której dawni bankierzy liczyli pieniądze. 🏦"},
     {"kind": "fun", "text": "Reguła 20-20-20: co 20 minut spójrz na coś oddalonego o 6 m przez 20 sekund. Oczy będą wdzięczne. 👀"},
     {"kind": "fun", "text": "W 1947 roku w komputerze Harvard Mark II znaleziono ćmę — to stąd popularna anegdota o pierwszym „bugu”. 🐛"},
-    {"kind": "fun", "text": "Psi nos ma nawet do 300 milionów receptorów węchowych, a ludzki około 6 milionów. Ja i tak wolę liczby. 🐶"},
-    {"kind": "fun", "text": "Pieseł nie prosi o podwyżkę. Pieseł prosi o chrupka. 🦴"},
-    {"kind": "fun", "text": "Wuf! Zapasy bezpieczeństwa są jak chrupki: lepiej mieć o jedno pudełko za dużo niż za mało."},
+    {"kind": "fun", "text": "Psi nos ma nawet do 300 milionów receptorów węchowych, a ludzki około 6 milionów. Ja i tak wolę liczby. 🐶",
+     "persona": "piesel"},
+    {"kind": "fun", "text": "Pieseł nie prosi o podwyżkę. Pieseł prosi o chrupka. 🦴", "persona": "piesel"},
+    {"kind": "fun", "text": "Wuf! Zapasy bezpieczeństwa są jak chrupki: lepiej mieć o jedno pudełko za dużo niż za mało.",
+     "persona": "piesel"},
     {"kind": "fun", "text": "Spis z natury najlepiej robić wtedy, gdy nic się nie rusza — mniej korekt, więcej spokoju."},
 ]
+
+# Wersja 4: postać zależy od wyglądu (asystentka / Pieseł) - wersje tekstów dla asystentki.
+DEFAULT_ENTRIES_V4: list[dict] = [
+    {"kind": "event:welcome_back", "text": "Witaj z powrotem! 😊 Tęskniłam. Gdybyś potrzebował listy spraw, kliknij tutaj.",
+     "persona": "asystentka"},
+    {"kind": "tip", "text": "Chcesz, żebym milczała? Kliknij mnie i wybierz „Wycisz na godzinę” albo do końca dnia.",
+     "persona": "asystentka"},
+    {"kind": "fun", "text": "Nie proszę o podwyżkę. Wystarczy mi porządek w fakturach. ✨", "persona": "asystentka"},
+    {"kind": "fun", "text": "Zapasy bezpieczeństwa są jak parasolka: lepiej mieć ją przy sobie, zanim zacznie padać. ☂️",
+     "persona": "asystentka"},
+]
+# Teksty typowo psie z wcześniejszych wersji - przy migracji dostają persona="piesel".
+_DOG_TEXTS = {e["text"].strip() for e in DEFAULT_ENTRIES_V2 + DEFAULT_ENTRIES_V3 if e.get("persona") == "piesel"}
+_RENAMED = {"Kliknij mnie i wybierz „Zapytaj pieseła…” — to szybkie wyszukiwanie klientów, faktur i pozycji.":
+            "Kliknij mnie i wybierz „Zapytaj…” — to szybkie wyszukiwanie klientów, faktur i pozycji."}
 
 DEFAULT_TAB_TIPS = {
     "💰 Sprzedaż": "Chipy nad listą filtrują jednym kliknięciem, a prawy przycisk na fakturze pozwala „przejść do klienta”.",
@@ -118,17 +139,22 @@ class AssistantContent:
         self.path = Path(path) if path else MESSAGES_FILE
         self.entries: list[dict] = []
         self.settings: dict = dict(DEFAULT_SETTINGS)
+        self.persona = ""                  # "asystentka" / "piesel" - ustawia widżet asystentki wg wyglądu
         self._recent: list[str] = []
         self.load()
 
     # ---------------------------------------------------------------- IO
 
     @staticmethod
-    def _new(kind: str, text: str, audio: str = "", enabled: bool = True) -> dict:
-        return {"id": uuid.uuid4().hex[:8], "kind": kind, "text": text, "audio": audio, "enabled": enabled}
+    def _new(kind: str, text: str, audio: str = "", enabled: bool = True, persona: str = "") -> dict:
+        e = {"id": uuid.uuid4().hex[:8], "kind": kind, "text": text, "audio": audio, "enabled": enabled}
+        if persona:
+            e["persona"] = persona
+        return e
 
     def defaults(self, tab_tips: dict[str, str] | None = None) -> list[dict]:
-        out = [self._new(e["kind"], e["text"]) for e in DEFAULT_ENTRIES + DEFAULT_ENTRIES_V2 + DEFAULT_ENTRIES_V3]
+        out = [self._new(e["kind"], e["text"], persona=e.get("persona", ""))
+               for e in DEFAULT_ENTRIES + DEFAULT_ENTRIES_V2 + DEFAULT_ENTRIES_V3 + DEFAULT_ENTRIES_V4]
         for tab, text in (tab_tips or DEFAULT_TAB_TIPS).items():
             out.append(self._new(f"tab:{tab}", text))
         return out
@@ -153,12 +179,20 @@ class AssistantContent:
         if current >= DEFAULTS_VERSION:
             return
         have = {e["text"].strip() for e in self.entries}
-        for ver, batch in ((2, DEFAULT_ENTRIES_V2), (3, DEFAULT_ENTRIES_V3)):
+        if current < 4:                     # postać zależna od wyglądu: oznacz psie teksty, popraw nazwy
+            for e in self.entries:
+                t = e["text"].strip()
+                if t in _RENAMED:
+                    e["text"] = _RENAMED[t]
+                elif t in _DOG_TEXTS and not e.get("persona"):
+                    e["persona"] = "piesel"
+            have = {e["text"].strip() for e in self.entries}
+        for ver, batch in ((2, DEFAULT_ENTRIES_V2), (3, DEFAULT_ENTRIES_V3), (4, DEFAULT_ENTRIES_V4)):
             if current >= ver:
                 continue
             for e in batch:
                 if e["text"].strip() not in have:
-                    self.entries.append(self._new(e["kind"], e["text"]))
+                    self.entries.append(self._new(e["kind"], e["text"], persona=e.get("persona", "")))
         self.settings["defaults_version"] = DEFAULTS_VERSION
         try:
             self.save()
@@ -186,7 +220,9 @@ class AssistantContent:
     # ---------------------------------------------------------------- dostęp
 
     def _pool(self, kinds: tuple[str, ...]) -> list[dict]:
-        return [e for e in self.entries if e.get("enabled", True) and e["text"].strip() and e["kind"] in kinds]
+        who = getattr(self, "persona", "")
+        return [e for e in self.entries if e.get("enabled", True) and e["text"].strip() and e["kind"] in kinds
+                and (not e.get("persona") or not who or e["persona"] == who)]
 
     def pick(self, kinds: tuple[str, ...] = ("tip", "fun")) -> dict | None:
         """Losowy włączony wpis; unika ostatnio pokazanych (żeby się nie powtarzało)."""

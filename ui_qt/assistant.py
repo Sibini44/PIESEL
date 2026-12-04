@@ -192,6 +192,29 @@ def preset_meta(preset: str) -> dict:
     return meta
 
 
+_DOG_HINTS = ("pies", "psiak", "piesel", "piesek", "dog", "szczeniak", "kundel")
+
+
+def preset_persona(preset: str) -> str:
+    """Kto mowi przy danym wygladzie: "piesel" (pies) albo "asystentka".
+    Najpierw klucz "persona" z preset.json, a bez niego zgadujemy: arkusz ogona (tail_sheet)
+    albo "pies"/"dog" w nazwie presetu = pies; wszystko inne (tez wbudowana postac) = asystentka."""
+    from mini_erp.assistant_brain import ASSISTANT, DOG, PERSONA_KINDS
+    meta = preset_meta(preset)
+    kind = str(meta.get("persona", "")).strip().lower().replace("ł", "l")
+    if kind in PERSONA_KINDS:
+        return kind
+    if kind in ("pies", "dog"):
+        return DOG
+    if kind in ("assistant", "asystent"):
+        return ASSISTANT
+    folder = _preset_dir(preset)
+    if folder is not None and _find_image(folder, "tail_sheet"):
+        return DOG
+    label = f"{preset} {meta.get('name', '')}".lower().replace("ł", "l")
+    return DOG if any(h in label for h in _DOG_HINTS) else ASSISTANT
+
+
 def preset_width(preset: str) -> int:
     try:
         return max(48, min(320, int(preset_meta(preset).get("width", AVATAR_PX))))
@@ -367,6 +390,8 @@ class AssistantWidget(QWidget):
         self._preset = self._settings.value("preset", "", type=str) or default_preset()
         if self._preset not in {pid for pid, _ in list_presets()}:
             self._preset = default_preset()
+        self._persona_listeners: list[Callable[[str], None]] = []
+        self.content.persona = self.persona_kind()
         self._sheets: dict[str, list[QPixmap]] = {}
         self._blink_until = 0.0
         self._last_activity = time.monotonic()
@@ -450,7 +475,8 @@ class AssistantWidget(QWidget):
             self._settings.setValue("focus", True)
         else:
             self._settings.setValue("focus", False)
-            self.say("Koniec skupienia — jestem znowu do dyspozycji. 🐾", "happy", seconds=5)
+            self.say("Koniec skupienia — jestem znowu do dyspozycji." + (" 🐾" if self.persona_kind() == "piesel" else ""),
+                     "happy", seconds=5)
 
     def _min_gap(self) -> float:
         return float(self.content.settings.get("min_gap_minutes", MIN_GAP_SECONDS // 60)) * 60
@@ -491,16 +517,33 @@ class AssistantWidget(QWidget):
     def preset(self) -> str:
         return self._preset
 
+    def persona_kind(self) -> str:
+        """"asystentka" albo "piesel" - zalezy od wybranego wygladu (preset_persona)."""
+        return preset_persona(self._preset)
+
+    def on_persona_changed(self, callback: Callable[[str], None]) -> None:
+        """Rejestruje funkcje wolana po zmianie postaci (np. okno rozmowy zmienia sposob mowienia)."""
+        self._persona_listeners.append(callback)
+
     def set_preset(self, preset: str, announce: bool = True) -> None:
         if preset not in {pid for pid, _ in list_presets()}:
             return
+        before = self.persona_kind()
         self._preset = preset
         self._settings.setValue("preset", preset)
         self._pixmaps.clear()
         self._sheets.clear()
         self._set_state("idle")
+        kind = self.persona_kind()
+        self.content.persona = kind
+        if kind != before:
+            for cb in list(self._persona_listeners):
+                try:
+                    cb(kind)
+                except Exception:
+                    _log.warning("Zignorowany blad", exc_info=True)
         if announce:
-            self.say("Nowy wygląd! Jak wypadam? 😄", "happy", seconds=5)
+            self.say("Nowy wygląd! Jak wypadam? 😄" if kind != "piesel" else "Nowa sierść! Jak wypadam? 🐕", "happy", seconds=5)
 
     def import_preset_dialog(self, as_zip: bool) -> None:
         from PySide6.QtWidgets import QFileDialog, QMessageBox
@@ -999,7 +1042,8 @@ class AssistantWidget(QWidget):
             for q, fn in entries:
                 ask.addAction(q).triggered.connect(lambda _=False, f=fn: self.answer(f()))
         if self._on_ask:
-            menu.addAction("🔎  Zapytaj pieseła…").triggered.connect(self._on_ask)
+            who = "pieseła" if self.persona_kind() == "piesel" else "asystentkę"
+            menu.addAction(f"🔎  Zapytaj {who}…").triggered.connect(self._on_ask)
         if self._on_open_todo:
             menu.addAction("📋  Co dziś do zrobienia?").triggered.connect(self._on_open_todo)
         menu.addAction("🤫  Wycisz na godzinę").triggered.connect(lambda: self.mute_for(3600))

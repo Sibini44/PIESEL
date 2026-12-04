@@ -63,34 +63,85 @@ class Answer:
 
 # ----------------------------------------------------------------------------- osobowosc
 
+ASSISTANT, DOG = "asystentka", "piesel"
+PERSONA_KINDS = (ASSISTANT, DOG)
+
+
 class Persona:
-    """Poziom 0 = rzeczowy (bez dodatkow), 1 = Pieseł (domyslny), 2 = zywiolowy."""
-    NAME = "Pieseł"
+    """Charakter rozmowy. kind: "asystentka" (domyslna postac, mowi w rodzaju zenskim, bez psich zwrotow)
+    albo "piesel" (pies, rodzaj meski, merda ogonem). level: 0 = rzeczowy (bez dodatkow), 1 = normalny,
+    2 = zywiolowy. Postac wybiera sie razem z wygladem asystentki (preset), patrz ui_qt/assistant.py."""
 
-    POOLS = {
-        "found": ["Mam to! 🐾", "Chwilka… jest.", "Aport! Oto odpowiedź:", "Poszukałem — wygląda to tak:"],
-        "good": ["Ogon macha! 🐕", "Same dobre wieści:", "Czysto — aż miło."],
-        "cheer": ["Ogon macha! 🐕", "Nieźle idzie!", "Ładnie to wygląda:"],
-        "worry": ["Hmm, to mi się nie podoba… 🐾", "Tu trzeba zerknąć:", "Uszy mi opadły, ale spokojnie:"],
-        "unknown": ["Tego jeszcze nie wywęszyłem. 🐾", "Nie jestem pewien, o co chodzi. 🤔", "Hmm, tu mnie zagiąłeś."],
-        "thanks": ["Do usług! 🐕", "Zawsze chętnie. Aport za darmo!", "Nie ma sprawy!"],
-        "ambiguous": ["Mam kilka tropów — o który chodzi?", "Wywęszyłem parę pasujących:"],
-        "greet_morning": ["Dzień dobry! ☀️ Gotowy do pracy.", "Dzień dobry! Już po spacerze, możemy zaczynać."],
-        "greet_day": ["Cześć! 🐕 Czego szukamy?", "Hej! Słucham."],
-        "greet_evening": ["Dobry wieczór! 🌙 Jeszcze pracujemy?", "Cześć! Wieczorna zmiana?"],
-        "closer": ["Coś jeszcze?", "Węszyć dalej?", "Mam jeszcze trochę energii — pytaj."],
+    POOLS_BY_KIND = {
+        DOG: {
+            "found": ["Mam to! 🐾", "Chwilka… jest.", "Aport! Oto odpowiedź:", "Poszukałem — wygląda to tak:"],
+            "good": ["Ogon macha! 🐕", "Same dobre wieści:", "Czysto — aż miło."],
+            "cheer": ["Ogon macha! 🐕", "Nieźle idzie!", "Ładnie to wygląda:"],
+            "worry": ["Hmm, to mi się nie podoba… 🐾", "Tu trzeba zerknąć:", "Uszy mi opadły, ale spokojnie:"],
+            "unknown": ["Tego jeszcze nie wywęszyłem. 🐾", "Nie jestem pewien, o co chodzi. 🤔", "Hmm, tu mnie zagiąłeś."],
+            "thanks": ["Do usług! 🐕", "Zawsze chętnie. Aport za darmo!", "Nie ma sprawy!"],
+            "ambiguous": ["Mam kilka tropów — o który chodzi?", "Wywęszyłem parę pasujących:"],
+            "greet_morning": ["Dzień dobry! ☀️ Gotowy do pracy.", "Dzień dobry! Już po spacerze, możemy zaczynać."],
+            "greet_day": ["Cześć! 🐕 Czego szukamy?", "Hej! Słucham."],
+            "greet_evening": ["Dobry wieczór! 🌙 Jeszcze pracujemy?", "Cześć! Wieczorna zmiana?"],
+            "closer": ["Coś jeszcze?", "Węszyć dalej?", "Mam jeszcze trochę energii — pytaj."],
+        },
+        ASSISTANT: {
+            "found": ["Mam to! ✨", "Chwilka… jest.", "Już sprawdziłam:", "Poszukałam — wygląda to tak:"],
+            "good": ["Same dobre wieści! ✨", "Wszystko gra:", "Czysto — aż miło."],
+            "cheer": ["Świetnie idzie! ✨", "Nieźle idzie!", "Ładnie to wygląda:"],
+            "worry": ["Hmm, to mi się nie podoba…", "Tu trzeba zerknąć:", "Bez paniki, ale spójrz:"],
+            "unknown": ["Tego jeszcze nie umiem znaleźć. 🤔", "Nie jestem pewna, o co chodzi. 🤔", "Hmm, tu mnie zagiąłeś."],
+            "thanks": ["Do usług! 😊", "Zawsze chętnie!", "Nie ma sprawy!"],
+            "ambiguous": ["Pasuje kilka rzeczy — o którą chodzi?", "Znalazłam parę pasujących:"],
+            "greet_morning": ["Dzień dobry! ☀️ Gotowa do pracy.", "Dzień dobry! Kawa wypita, możemy zaczynać. ☕"],
+            "greet_day": ["Cześć! 😊 Czego szukamy?", "Hej! Słucham."],
+            "greet_evening": ["Dobry wieczór! 🌙 Jeszcze pracujemy?", "Cześć! Wieczorna zmiana?"],
+            "closer": ["Coś jeszcze?", "Sprawdzić coś jeszcze?", "Mam jeszcze trochę energii — pytaj."],
+        },
     }
-    JOKES = [
-        "Co robi pieseł, gdy magazyn się zgadza? Merda ogonem. A gdy się nie zgadza? Robi inwentaryzację — węszy do skutku. 🐕",
-        "Faktura bez terminu płatności jest jak aport bez rzutu: niby coś się dzieje, ale nikt nie wie, kiedy to się skończy.",
-        "Księgowość jest jak spacer: jak nie wyprowadzisz na czas, robi się bałagan. 🐾",
-        "Dlaczego pieseł nie wystawia ofert bez terminu ważności? Bo wie, że świeża kość też się kiedyś psuje.",
-    ]
+    JOKES_BY_KIND = {
+        DOG: [
+            "Co robi pieseł, gdy magazyn się zgadza? Merda ogonem. A gdy się nie zgadza? Robi inwentaryzację — węszy do skutku. 🐕",
+            "Faktura bez terminu płatności jest jak aport bez rzutu: niby coś się dzieje, ale nikt nie wie, kiedy to się skończy.",
+            "Księgowość jest jak spacer: jak nie wyprowadzisz na czas, robi się bałagan. 🐾",
+            "Dlaczego pieseł nie wystawia ofert bez terminu ważności? Bo wie, że świeża kość też się kiedyś psuje.",
+        ],
+        ASSISTANT: [
+            "Co robię, gdy magazyn się zgadza? Uśmiecham się. A gdy się nie zgadza? Robię inwentaryzację — liczę do skutku. ✨",
+            "Faktura bez terminu płatności jest jak spotkanie bez godziny: niby jest, ale nikt nie wie, kiedy się skończy.",
+            "Księgowość jest jak porządki w szafie: jak odłożysz na później, robi się bałagan. 😉",
+            "Dlaczego nie wystawiam ofert bez terminu ważności? Bo nawet najlepsza cena kiedyś wygasa.",
+        ],
+    }
 
-    def __init__(self, level: int = 1, rng: random.Random | None = None) -> None:
+    def __init__(self, level: int = 1, rng: random.Random | None = None, kind: str = ASSISTANT) -> None:
         self.level = max(0, min(2, level))
         self._rng = rng or random.Random()
         self._last: dict[str, str] = {}
+        self.kind = kind if kind in PERSONA_KINDS else ASSISTANT
+
+    # --- kim jest postac
+    @property
+    def is_dog(self) -> bool:
+        return self.kind == DOG
+
+    @property
+    def NAME(self) -> str:                       # zgodnosc wstecz (dawniej stala "Pieseł")
+        return "Pieseł" if self.is_dog else "Asystentka"
+
+    @property
+    def POOLS(self) -> dict:
+        return self.POOLS_BY_KIND[self.kind]
+
+    def g(self, masc: str, fem: str) -> str:
+        """Forma zalezna od rodzaju postaci: Pieseł - meska, asystentka - zenska ("znalazłem"/"znalazłam")."""
+        return masc if self.is_dog else fem
+
+    @property
+    def paw(self) -> str:
+        """Drobny znaczek na koncu krotkich komunikatow: lapka u piesela, u asystentki nic."""
+        return " 🐾" if self.is_dog else ""
 
     def pick(self, kind: str) -> str:
         pool = self.POOLS[kind]
@@ -111,7 +162,7 @@ class Persona:
         return "\n".join(p for p in (o, core, c) if p)
 
     def joke(self) -> str:
-        return self._rng.choice(self.JOKES)
+        return self._rng.choice(self.JOKES_BY_KIND[self.kind])
 
 
 # ----------------------------------------------------------------------------- slownik
@@ -330,7 +381,7 @@ class Brain(SkillsMixin):
         from mini_erp.intent_data import LABEL_NAMES
         ranked = [l for l, _p in self.model.predict(text)[2]] if self.model else list(LABEL_NAMES)
         labels = [l for l in ranked if l != current and l in LABEL_NAMES][:4]
-        return Answer("Przepraszam, źle zrozumiałem. 🐾 O co Ci chodziło?", "worry",
+        return Answer(f"Przepraszam, źle {self.persona.g('zrozumiałem', 'zrozumiałam')}.{self.persona.paw} O co Ci chodziło?", "worry",
                       actions=[("learn", text, l, LABEL_NAMES[l]) for l in labels])
 
     # ----- glowne wejscie
@@ -356,13 +407,13 @@ class Brain(SkillsMixin):
         """force - intencja wskazana przez uzytkownika (po 'to nie to' / wyborze przy niepewnosci)."""
         q = toks(text)
         if not q:
-            return Answer("Napisz, o co chcesz zapytać. 🐾", chips=SUGGESTIONS[:4])
+            return Answer(f"Napisz, o co chcesz zapytać.{self.persona.paw}", chips=SUGGESTIONS[:4])
         if not force:
             try:
                 sp = self._special(q, text)
             except Exception as exc:                               # asystentka nigdy nie wywraca programu
                 _log.warning("Blad umiejetnosci asystentki", exc_info=True)
-                sp = (Answer(f"Coś mi się pomieszało przy liczeniu ({exc}). Spróbuj inaczej. 🐾", "worry"), "other")
+                sp = (Answer(f"Coś mi się pomieszało przy liczeniu ({exc}). Spróbuj inaczej.{self.persona.paw}", "worry"), "other")
             if sp is not None:
                 a, it = sp
                 a.intent, a.query = it, text
@@ -401,7 +452,7 @@ class Brain(SkillsMixin):
         try:
             a = self._dispatch(intent, score, q, ent, text)
         except Exception as exc:                                       # asystentka nigdy nie wywraca programu
-            return Answer(f"Coś mi się pomieszało przy liczeniu ({exc}). Spróbuj inaczej. 🐾", "worry")
+            return Answer(f"Coś mi się pomieszało przy liczeniu ({exc}). Spróbuj inaczej.{self.persona.paw}", "worry")
         a.intent, a.query = (intent or "other"), text
         return a
 
@@ -474,11 +525,14 @@ class Brain(SkillsMixin):
         if intent == "joke":
             return Answer(P.joke(), "happy")
         if intent == "who":
-            core = ("Jestem Pieseł — asystent tego programu. Działam lokalnie, bez internetu, i znam Twoje dane. Zapytaj mnie np.:\n"
+            core = (P.g("Jestem Pieseł — asystent tego programu.", "Jestem Twoją asystentką w programie PIESEŁ.")
+                    + " Działam lokalnie, bez internetu, i znam Twoje dane. Zapytaj mnie np.:\n"
                     "• ile wisi klient (np. „ile wisi Kowalski?”)\n• stan towaru („ile mam szafek?”)\n• na ile dni starczy towaru\n"
                     "• sprzedaż za dziś, tydzień, miesiąc, najlepsi klienci\n• marża i na czym zarabiasz\n• receptura, koszt wytworzenia, ile mogę wyprodukować\n"
                     "• co mnie czeka w tym tygodniu\n• czy w danych są błędy\n• „otwórz należności”")
-            return Answer(core if P.level else core.replace("Pieseł — asystent", "asystent"), "happy", chips=SUGGESTIONS[:4])
+            if not P.level:
+                core = core.replace("Pieseł — asystent", "asystent").replace("Twoją asystentką", "asystentką")
+            return Answer(core, "happy", chips=SUGGESTIONS[:4])
         if intent == "open":
             tab = self._tab_hint or self._tab(q)
             if tab:
@@ -523,7 +577,8 @@ class Brain(SkillsMixin):
             if ent and ent[0] == "client":
                 return self._client_card(ent)
             if ent is None:
-                return Answer("Nie znalazłem w magazynie pozycji pasującej do pytania. 🐾 Podaj nazwę albo SKU, np. „stan szafki”.", "worry",
+                return Answer(f"Nie {self.persona.g('znalazłem', 'znalazłam')} w magazynie pozycji pasującej do pytania.{self.persona.paw} "
+                              "Podaj nazwę albo SKU, np. „stan szafki”.", "worry",
                               actions=[("tab", "magazyn")])
         if ent:
             return self._client_card(ent) if ent[0] == "client" else self._item_card(ent)
@@ -1039,5 +1094,5 @@ class Brain(SkillsMixin):
         if not issues:
             return Answer(self.persona.wrap("good", "Dane wyglądają zdrowo — kontrole nic nie znalazły. 🩺"), "happy", actions=[("tab", "zdrowie")])
         lines = [f"• {i.title}: {i.count}" for i in issues[:5]]
-        return Answer(self.persona.wrap("worry" if errs else "found", "Znalazłem:\n" + "\n".join(lines)), "worry" if errs else "talk",
+        return Answer(self.persona.wrap("worry" if errs else "found", "Kontrola danych znalazła:\n" + "\n".join(lines)), "worry" if errs else "talk",
                       actions=[("tab", "zdrowie")])

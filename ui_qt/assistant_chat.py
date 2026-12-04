@@ -1,4 +1,4 @@
-"""Okno rozmowy z asystentka (Pieseł): pytania po polsku, odpowiedzi z danych programu, wlasna osobowosc.
+"""Okno rozmowy z asystentką (albo Piesełem - zależnie od wyglądu): pytania po polsku, odpowiedzi z danych programu, wlasna osobowosc.
 Dziala offline (mini_erp/assistant_brain.py). Klikalne akcje w odpowiedziach otwieraja moduly/rekordy."""
 from __future__ import annotations
 
@@ -13,27 +13,30 @@ from PySide6.QtWidgets import (
 
 from mini_erp.assistant_brain import TAB_LABEL, Answer, Brain, Persona
 
-STYLES = [("Rzeczowy", 0), ("Pieseł (domyślny)", 1), ("Żywiołowy", 2)]
-MOOD_FACE = {"talk": "🐶", "happy": "🐕", "worry": "🐕‍🦺"}
+STYLES = [("Rzeczowy", 0), ("Normalny (domyślny)", 1), ("Żywiołowy", 2)]
+MOOD_FACES = {
+    "piesel": {"talk": "🐶", "happy": "🐕", "worry": "🐕‍🦺"},
+    "asystentka": {"talk": "🙂", "happy": "😊", "worry": "😟"},
+}
 
 
 class AssistantChat(QDialog):
     def __init__(self, on_action: Callable[[tuple], None], todo_provider: Callable[[], list] | None = None,
-                 fmt: Callable[[float], str] | None = None, parent: QWidget | None = None) -> None:
+                 fmt: Callable[[float], str] | None = None, parent: QWidget | None = None,
+                 persona_kind: str = "asystentka") -> None:
         super().__init__(parent)
-        self.setWindowTitle("Rozmowa z Pieselem")
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.resize(520, 640)
         self._on_action = on_action
         level = int(QSettings("PIESEL", "Assistant").value("chat_style", 1))
-        self._brain = Brain(Persona(level), todo_provider=todo_provider, fmt=fmt)
+        self._brain = Brain(Persona(level, kind=persona_kind), todo_provider=todo_provider, fmt=fmt)
         self._msgs: list[tuple[str, str, list, tuple | None]] = []   # (kto, tekst, akcje, (pytanie, intencja) dla "to nie to")
         self._links: dict[str, tuple] = {}
         self._history: list[str] = []
         self._hpos = 0
 
-        self._face = QLabel("🐶"); self._face.setStyleSheet("font-size:30px;")
-        title = QLabel("Pieseł"); title.setStyleSheet("font-size:17px;font-weight:700;")
+        self._face = QLabel(); self._face.setStyleSheet("font-size:30px;")
+        title = self._title = QLabel(); title.setStyleSheet("font-size:17px;font-weight:700;")
         self._sub = QLabel(); self._sub.setObjectName("subtitle"); sub = self._sub
         self._update_sub()
         col = QVBoxLayout(); col.setSpacing(0); col.addWidget(title); col.addWidget(sub)
@@ -51,20 +54,48 @@ class AssistantChat(QDialog):
         self._input.returnPressed.connect(self._send); self._input.installEventFilter(self)
         send = QPushButton("Wyślij"); send.setObjectName("primary"); send.clicked.connect(self._send)
         clear = QPushButton("Wyczyść"); clear.clicked.connect(self._clear)
-        forget = QPushButton("Zapomnij naukę"); forget.setToolTip("Usuwa to, czego Pieseł nauczył się z Twoich poprawek"); forget.clicked.connect(self._forget)
+        forget = self._forget_btn = QPushButton("Zapomnij naukę"); forget.clicked.connect(self._forget)
         row = QHBoxLayout(); row.addWidget(self._input, 1); row.addWidget(send); row.addWidget(clear)
         row2 = QHBoxLayout(); row2.addStretch(1); row2.addWidget(forget)
         lay = QVBoxLayout(self); lay.addLayout(head); lay.addWidget(self._view, 1); lay.addWidget(self._chips_box); lay.addLayout(row); lay.addLayout(row2)
+        self._apply_persona()
         self._greet()
+
+    # ----- postac (zalezy od wygladu asystentki)
+    @property
+    def _p(self) -> Persona:
+        return self._brain.persona
+
+    def _faces(self) -> dict:
+        return MOOD_FACES["piesel" if self._p.is_dog else "asystentka"]
+
+    def _apply_persona(self) -> None:
+        dog = self._p.is_dog
+        self.setWindowTitle("Rozmowa z Piesełem" if dog else "Rozmowa z asystentką")
+        self._title.setText(self._p.NAME)
+        self._face.setText(self._faces()["talk"])
+        self._forget_btn.setToolTip(f"Usuwa to, czego {self._p.g('Pieseł nauczył', 'asystentka nauczyła')} się z Twoich poprawek")
+        self._update_sub()
+
+    def set_persona(self, kind: str) -> None:
+        """Zmiana wygladu asystentki na inna postac (asystentka <-> Pieseł) - od razu mowi po nowemu."""
+        if kind == self._p.kind:
+            return
+        self._p.kind = kind
+        self._apply_persona()
+        self._show(Answer(self._p.g("Hau! Teraz ja tu rządzę. 🐕", "Cześć! Teraz ja tu pomagam. 😊"), "happy"))
 
     # ----- rozmowa
     def _update_sub(self) -> None:
         n = self._brain.learned_count()
-        self._sub.setText("Lokalny asystent — działa bez internetu" + (f" · nauczył się z Twoich poprawek: {n}" if n else " · uczy się z Twoich poprawek"))
+        p = self._p
+        self._sub.setText(p.g("Lokalny asystent", "Lokalna asystentka") + " — działa bez internetu"
+                          + (f" · {p.g('nauczył', 'nauczyła')} się z Twoich poprawek: {n}" if n else " · uczy się z Twoich poprawek"))
 
     def _forget(self) -> None:
         self._brain.reset_learning(); self._update_sub()
-        self._show(Answer("Zapomniałem wszystko, czego uczyłeś mnie osobiście. Wracam do ustawień fabrycznych. 🐾", "talk"))
+        self._show(Answer(f"{self._p.g('Zapomniałem', 'Zapomniałam')} wszystko, czego uczyłeś mnie osobiście. "
+                          f"Wracam do ustawień fabrycznych.{self._p.paw}", "talk"))
 
     def _greet(self) -> None:
         self._show(self._brain.greeting())
@@ -76,7 +107,9 @@ class AssistantChat(QDialog):
         lv = self._style.currentData()
         self._brain.persona.level = lv
         QSettings("PIESEL", "Assistant").setValue("chat_style", lv)
-        self._show(Answer({0: "Dobrze, będę rzeczowy.", 1: "Wracam do normalnego trybu. 🐾", 2: "Jazda! Pełna energia! 🐕💨"}[lv], "happy"))
+        p = self._p
+        self._show(Answer({0: f"Dobrze, będę {p.g('rzeczowy', 'rzeczowa')}.", 1: f"Wracam do normalnego trybu.{p.paw}",
+                           2: "Jazda! Pełna energia! " + p.g("🐕💨", "✨")}[lv], "happy"))
 
     def ask(self, text: str) -> None:
         """Mozna wywolac z zewnatrz (np. z asystentki) - pytanie pojawia sie w rozmowie."""
@@ -100,7 +133,7 @@ class AssistantChat(QDialog):
         t = self._input.text(); self._input.clear(); self.ask(t)
 
     def _show(self, a: Answer) -> None:
-        self._face.setText(MOOD_FACE.get(a.mood, "🐶"))
+        self._face.setText(self._faces().get(a.mood, self._faces()["talk"]))
         self._msgs.append(("bot", a.text, a.actions, (a.query, a.intent) if a.intent and a.query else None)); self._msgs[:] = self._msgs[-60:]
         self._set_chips(a.chips); self._render()
         if a.auto:                                                      # polecenie ("dodaj sprzedaz") - od razu otwieramy okno
@@ -130,7 +163,7 @@ class AssistantChat(QDialog):
             if who == "user":
                 parts.append(f'<table width="100%"><tr><td width="22%"></td><td align="right" style="background:{acc};color:#fff;padding:8px 12px;">{body}</td></tr></table><div></div>')
             elif who == "typing":
-                parts.append(f'<p style="color:gray;">🐾 węszę…</p>')
+                parts.append('<p style="color:gray;">' + ("🐾 węszę…" if self._p.is_dog else "szukam…") + '</p>')
             else:
                 links = []
                 for a in actions:
@@ -167,7 +200,7 @@ class AssistantChat(QDialog):
         elif a[0] == "learn":                                           # wybor uzytkownika uczy model
             self._brain.learn(a[1], a[2]); self._update_sub()
             self._msgs.append(("typing", "…", [], None)); self._render()
-            QTimer.singleShot(200, lambda: self._answer(a[1], force=a[2], note="Zapamiętane! Następnym razem zrozumiem to sam. 🐾"))
+            QTimer.singleShot(200, lambda: self._answer(a[1], force=a[2], note=f"Zapamiętane! Następnym razem zrozumiem to {self._p.g('sam', 'sama')}.{self._p.paw}"))
         elif a[0] == "fix":
             self._show(self._brain.suggest_fix(a[1], a[2]))
         else:

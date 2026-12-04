@@ -763,7 +763,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
 
         self._m_view = mb.addMenu("Widok")
         self._act(self._m_view, "Paleta poleceń…", self.open_command_palette, "Ctrl+Shift+P")
-        self._act(self._m_view, "Rozmowa z Pieselem…", self.open_assistant_chat, "Ctrl+Alt+A")
+        self._chat_menu_action = self._act(self._m_view, self._chat_menu_label(), self.open_assistant_chat, "Ctrl+Alt+A")
         self._m_recent = self._m_view.addMenu("Ostatnio używane")
         self._m_recent.aboutToShow.connect(self._fill_recent_menu)
         self._act(self._m_view, "Menu główne (wszystkie moduły)", lambda: self._game_nav.open_hub(), "Ctrl+Space")
@@ -848,10 +848,25 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
             from .assistant_chat import AssistantChat
             self._chat = AssistantChat(self._chat_action,
                                        todo_provider=lambda: [(ic, t, d) for ic, t, d, _a in (getattr(self, "_todo_items", []) or [])],
-                                       fmt=fmt_currency, parent=self)
+                                       fmt=fmt_currency, parent=self, persona_kind=self._persona_kind())
         self._chat.show(); self._chat.raise_(); self._chat.activateWindow()
         if isinstance(question, str) and question.strip():
             self._chat.ask(question)
+
+    def _persona_kind(self) -> str:
+        """Kto mówi w programie: "asystentka" albo "piesel" - zależy od wybranego wyglądu asystentki."""
+        a = getattr(self, "assistant", None)
+        return a.persona_kind() if a is not None else "asystentka"
+
+    def _chat_menu_label(self) -> str:
+        return "Rozmowa z Piesełem…" if self._persona_kind() == "piesel" else "Rozmowa z asystentką…"
+
+    def _on_persona_changed(self, kind: str) -> None:
+        action = getattr(self, "_chat_menu_action", None)
+        if action is not None:
+            action.setText(self._chat_menu_label())
+        if getattr(self, "_chat", None) is not None:
+            self._chat.set_persona(kind)
 
     def _chat_action(self, action: tuple) -> None:
         tabs = {"naleznosci": TAB_NALEZNOSCI, "sprzedaz": TAB_SPRZEDAZ, "magazyn": TAB_MAGAZYN, "zakupy": TAB_ZAKUPY,
@@ -1353,6 +1368,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
                                          on_edit_texts=self.open_assistant_editor,
                                          on_ask=self.open_assistant_chat)
         self.assistant.content.merge_missing_defaults(self._ASSISTANT_TIPS)
+        self.assistant.on_persona_changed(self._on_persona_changed)
         self._assistant_action.setChecked(self.assistant.is_enabled())
         hour = datetime.now().hour
         greet_kind = "event:greeting_morning" if hour < 11 else "event:greeting_day" if hour < 18 else "event:greeting_evening"
@@ -1360,7 +1376,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         QTimer.singleShot(1500 + 6000, self.assistant.hide_greeting)     # powitanie nie wisi 14 s nad trescia
         QTimer.singleShot(12000, self._assistant_backup_check)
         QTimer.singleShot(7000, lambda: self.assistant.whats_new(
-            "2026-11-rozszerzenia", "Nowości: kliknij mnie → „Wygląd” (własne postacie), „Zapytaj pieseła…” "
+            "2026-11-rozszerzenia", "Nowości: kliknij mnie → „Wygląd” (własne postacie), „Zapytaj…” "
             "i tryb skupienia (Ctrl+Alt+F)."))
         self._assistant_tip_timer = QTimer(self, singleShot=True, timeout=self._assistant_tab_tip)
         # reakcje na to, co użytkownik właśnie zrobił (zdarzenia z quest_events)

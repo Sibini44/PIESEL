@@ -9,7 +9,11 @@ Każdy podfolder tego katalogu to osobna postać, np.:
   presets/Reksio/preset.json   (opcjonalny):
       {"name": "Pies Reksio",          nazwa w menu
        "width": 132,                    szerokość postaci w oknie (px, 48-320)
-       "frames": {"blink": 4, "talk": 4}}   liczba klatek w arkuszach (bez tego liczone z proporcji idle)
+       "frames": {"blink": 4, "talk": 4},  liczba klatek w arkuszach (bez tego liczone z proporcji idle)
+       "persona": "piesel"}             kto mówi: "piesel" (pies, „znalazłem”, psie żarty)
+                                        albo "asystentka" („znalazłam”, bez psich zwrotów)
+      - bez "persona": preset z arkuszem ogona (tail_sheet.png) albo ze słowem „pies”/„dog”
+        w nazwie mówi jako Pieseł, każdy inny jako asystentka
 
 Formaty: PNG lub SVG, przezroczyste tło, wszystkie stany w tym samym kadrze.
 Arkusz klatek: klatki tej samej wielkości obok siebie, w jednym rzędzie.

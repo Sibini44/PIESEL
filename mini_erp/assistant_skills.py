@@ -163,7 +163,7 @@ class SkillsMixin:
                     if isinstance(ent, tuple) and ent[0] == "client":
                         extra = ent[1]
                         label = f"nową sprzedaż dla: {ent[2]}"
-                return Answer(f"Otwieram {label}. 🐾", "happy", auto=("cmd", cmd, extra)), "command"
+                return Answer(f"Otwieram {label}.{self.persona.paw}", "happy", auto=("cmd", cmd, extra)), "command"
         return None
 
     # ------------------------------------------------------------------ dlaczego...
