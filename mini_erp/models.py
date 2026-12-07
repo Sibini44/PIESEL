@@ -280,3 +280,75 @@ class PortfolioAsset:
     @property
     def profit_pct(self) -> float:
         return (self.profit / self.cost_basis * 100) if self.cost_basis else 0.0
+
+
+@dataclass
+class PortfolioLot:
+    """Jeden zakup (transza) aktywa: ile, po ile i kiedy. Wycena biezaca jest wspolna dla aktywa."""
+    id: int
+    asset_id: int
+    quantity: float
+    unit_price: float
+    bought_on: str
+    note: str
+
+    @property
+    def cost(self) -> float:
+        return self.quantity * self.unit_price
+
+    def value(self, current_price: float) -> float:
+        return self.quantity * current_price
+
+    def profit(self, current_price: float) -> float:
+        return self.value(current_price) - self.cost
+
+
+@dataclass
+class PortfolioSale:
+    """Sprzedaz (czesci) aktywa. Koszt nabycia liczony FIFO z najstarszych zakupow."""
+    id: int
+    asset_id: int | None        # None, gdy aktywo sprzedano w calosci (pozycja znika z portfela)
+    asset_name: str
+    asset_class_id: int | None
+    asset_class_name: str
+    quantity: float
+    unit_price: float
+    fee: float
+    cost_basis: float
+    sold_on: str
+    note: str
+
+    @property
+    def proceeds(self) -> float:
+        """Przychod netto: kwota sprzedazy minus prowizja."""
+        return self.quantity * self.unit_price - self.fee
+
+    @property
+    def profit(self) -> float:
+        return self.proceeds - self.cost_basis
+
+    @property
+    def profit_pct(self) -> float:
+        return self.profit / self.cost_basis * 100 if self.cost_basis else 0.0
+
+
+@dataclass
+class PortfolioIncome:
+    """Dochod z aktywa bez jego sprzedazy: odsetki (konto, lokata, obligacje) albo dywidenda."""
+    id: int
+    asset_id: int | None
+    asset_name: str
+    kind: str                   # "odsetki" | "dywidenda"
+    amount: float               # kwota, ktora faktycznie wplynela (po podatku)
+    received_on: str
+    lot_id: int | None          # zakup dopisany przy kapitalizacji (odsetki dopisane do salda)
+    note: str
+    tax: float = 0.0            # podatek pobrany u zrodla (dywidendy); brutto = amount + tax
+
+    @property
+    def capitalized(self) -> bool:
+        return self.lot_id is not None
+
+    @property
+    def gross(self) -> float:
+        return self.amount + self.tax

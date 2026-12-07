@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from mini_erp.database import connect
+from mini_erp.database import connect, next_document_number
 from mini_erp.stock_locations import main_available
 from mini_erp.models import Client, Sale
 
@@ -150,26 +150,18 @@ class SalesService:
                         f"{needed_qty:.3f}, dostępne {available:.3f} (magazyn główny)."
                     )
 
-            # Numer faktury: FV/RRRR/MM/N (auto-inkrement w obrebie
-            # miesiaca, nie calego roku) - WSPOLNY dla wszystkich pozycji
-            # tej faktury. LIKE-pattern musi zawierac miesiac, inaczej
-            # numeracja liczylaby sie po calym roku jak poprzednio.
+            # Numer faktury: FV/RRRR/MM/N (numeracja w obrebie miesiaca) - WSPOLNY
+            # dla wszystkich pozycji tej faktury. Licznik nigdy sie nie cofa, wiec
+            # numer usunietej faktury nie zostanie wydany drugi raz.
             from datetime import date
             today = date.today()
-            year, month = today.year, today.month
-            last = connection.execute(
-                "SELECT invoice_number FROM sales WHERE invoice_number LIKE ? ORDER BY id DESC LIMIT 1",
-                (f"FV/{year}/{month:02d}/%",),
-            ).fetchone()
-            if last:
-                next_n = int(last["invoice_number"].rsplit("/", 1)[-1]) + 1
-            else:
-                next_n = 1
-            invoice_number = f"FV/{year}/{month:02d}/{next_n}"
+            invoice_number = next_document_number(
+                connection, "FV", today.year, today.month, "sales", "invoice_number")
 
             invoice_total = 0.0
             for line in lines:
-                line_total = line["quantity"] * line["unit_price"]
+                # Wartosc pozycji w groszach (jak na fakturze) - bez "ogonow" float typu 0.30000000000000004.
+                line_total = round(line["quantity"] * line["unit_price"] + 1e-9, 2)
                 invoice_total += line_total
                 connection.execute(
                     """
@@ -185,6 +177,7 @@ class SalesService:
                     (line["quantity"], line["product_id"], SERVICE_TYPE),
                 )
 
+            invoice_total = round(invoice_total, 2)
             connection.execute(
                 "UPDATE clients SET revenue = revenue + ? WHERE id = ?",
                 (invoice_total, client_id),

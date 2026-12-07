@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from mini_erp.database import connect
+from mini_erp.database import connect, next_document_number
 
 SERVICE_TYPE = "usluga"
 EPS = 0.005
@@ -133,10 +133,8 @@ class ReturnsService:
                     raise ReturnsError("Kwota korekty musi być większa od zera.")
                 prepared.append((sale, qty, min(amount, left_t) if left_t > 0 else amount))
             today = date.today()
-            prefix = f"KOR/{today.year}/{today.month:02d}/"
-            last = conn.execute("SELECT number FROM credit_notes WHERE number LIKE ? ORDER BY id DESC LIMIT 1",
-                                (prefix + "%",)).fetchone()
-            number = f"{prefix}{int(last['number'].rsplit('/', 1)[-1]) + 1 if last else 1}"
+            # Licznik nigdy sie nie cofa - numer usunietej korekty nie wraca.
+            number = next_document_number(conn, "KOR", today.year, today.month, "credit_notes", "number")
             do_restock = bool(restock) and kind == RETURN
             cur = conn.execute(
                 "INSERT INTO credit_notes (number, invoice_number, client_id, kind, restock, reason) "

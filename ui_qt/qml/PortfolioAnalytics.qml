@@ -36,14 +36,10 @@ Rectangle {
         return Number(v).toFixed(1).replace(".", ",") + "%"
     }
 
-    // Osobna funkcja, zeby kazdy slice mial wlasne (a nie wspolne z petli) item/slice
-    function attachHover(slice, item) {
-        slice.hovered.connect(function (state) {
-            slice.exploded = state
-            root.hoverName = state ? item.name : ""
-            root.hoverValue = item.value
-        })
-    }
+    // Etykieta wycinka -> dane klasy. Najechanie obsluguje cala seria (PieSeries.onHovered dostaje wycinek):
+    // obiekt zwracany przez pieSeries.append() nie wystawia w JS sygnalu "hovered" (PySide6 6.1x), wiec
+    // slice.hovered.connect(...) konczylo sie "Cannot call method 'connect' of undefined".
+    property var sliceItems: ({})
 
     // --- Pusty stan ---
     ColumnLayout {
@@ -90,6 +86,12 @@ Rectangle {
                 id: pieSeries
                 holeSize: 0.55
                 size: 0.9
+                onHovered: function (slice, state) {
+                    var item = root.sliceItems[slice.label]
+                    slice.exploded = state
+                    root.hoverName = (state && item) ? item.name : ""
+                    root.hoverValue = item ? item.value : 0
+                }
             }
 
             // Srodek donuta: razem albo najechana klasa
@@ -188,16 +190,18 @@ Rectangle {
         var costs = []
         var values = []
         var maxVal = 0
+        var items = {}
 
         for (var i = 0; i < bridge.byClass.length; i++) {
             var item = bridge.byClass[i]
 
-            var slice = pieSeries.append(item.name + " (" + pct(item.sharePct) + ")", item.value)
+            var label = item.name + " (" + pct(item.sharePct) + ")"
+            var slice = pieSeries.append(label, item.value)
             slice.color = palette6[i % palette6.length]
             slice.borderColor = themePanel
             slice.borderWidth = 2
             slice.labelVisible = false
-            attachHover(slice, item)
+            items[label] = item
 
             categories.push(item.name)
             costs.push(item.cost)
@@ -205,6 +209,7 @@ Rectangle {
             maxVal = Math.max(maxVal, item.value, item.cost)
         }
 
+        root.sliceItems = items
         axisX.categories = categories
         if (costs.length > 0) {
             var costSet = barSeries.append("Koszt", costs)

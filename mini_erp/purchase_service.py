@@ -48,7 +48,7 @@ class PurchaseService:
                 if client is None:
                     raise PurchaseError("Wybrany klient/dostawca nie istnieje.")
 
-            total = quantity * unit_cost
+            total = round(quantity * unit_cost + 1e-9, 2)   # wartosc w groszach, jak na fakturze zakupu
 
             cursor = connection.execute(
                 """

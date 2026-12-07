@@ -1,26 +1,31 @@
 """Aktualizacja KODU programu prosto z repozytorium GitHub (bez nowego .exe).
 
+Zrodlem aktualizacji sa WYDANIA, czyli tagi vX.Y.Z w repozytorium - a nie biezacy
+stan galezi main. Zwykly commit/push nic nie zmienia u uzytkownikow; dopiero tag.
+
 Przeplyw:
-1. check_for_update() czyta mini_erp/_version.py z wybranej galezi repo.
-   Aktualizacja jest dostepna, gdy __version__ tam jest wyzsza niz uruchomiona.
-2. install_update() pobiera archiwum galezi (zipball), wypakowuje z niego
+1. check_for_update() szuka najwyzszego tagu vX.Y.Z i czyta mini_erp/_version.py
+   z tego tagu (numer w pliku musi sie zgadzac z tagiem). Aktualizacja jest
+   dostepna, gdy ta wersja jest wyzsza niz uruchomiona.
+2. install_update() pobiera archiwum tagu (zipball), wypakowuje z niego
    tylko mini_erp/, ui_qt/ i assets/ do data/code_updates/<wersja>/,
    sprawdza skladnie wszystkich plikow .py i zapisuje current.json.
 3. Po restarcie piesel_bootstrap laduje kod z tego folderu.
 
-Jak wydac aktualizacje: podbij __version__ w mini_erp/_version.py, zrob commit
-i push (albo uzyj aktualizacja.bat). Jesli zmiana wymaga nowych bibliotek
-lub zmian w PIESEL.spec - podbij tez __runtime__ i zbuduj nowy .exe
-(release.bat); stare .exe nie zainstaluja takiej aktualizacji.
+Jak wydac aktualizacje: aktualizacja.bat (testy, numer wersji, commit, tag vX.Y.Z,
+push). Jesli zmiana wymaga nowych bibliotek lub zmian w PIESEL.spec - podbij tez
+__runtime__ i zbuduj nowy .exe (release.bat); stare .exe nie zainstaluja takiej
+aktualizacji.
 
 Repo prywatne wymaga tokenu GitHub (fine-grained, uprawnienie Contents: Read)
 wpisanego w Ustawienia -> Ustawienia aktualizacji. Token jest zapisywany
-lokalnie w data/update.json (nie trafia do repo).
+lokalnie w data/update.json (nie trafia do repo), zaszyfrowany Windows DPAPI.
 """
 from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import sys
 import tempfile
@@ -37,7 +42,7 @@ from mini_erp.paths import get_app_dir
 log = logging.getLogger(__name__)
 
 DEFAULT_REPO = "Sibini44/PIESEL"
-DEFAULT_BRANCH = "main"
+TAG_PREFIX = "v"              # wydania: v1.0.2, v1.1.0 ...
 CODE_DIRS = ("mini_erp", "ui_qt", "assets")
 KEEP_OLD_UPDATES = 1          # ile poprzednich wersji kodu zostawic na dysku
 
@@ -53,9 +58,9 @@ class UpdateError(Exception):
 @dataclass
 class UpdateSettings:
     repo: str = DEFAULT_REPO
-    branch: str = DEFAULT_BRANCH
     token: str = ""
     auto_check: bool = True
+    skipped_version: str = ""     # "Pomiń tę wersję" - przy starcie nie pytamy o nia ponownie
 
     @staticmethod
     def path() -> Path:
@@ -68,10 +73,64 @@ class UpdateSettings:
         except (OSError, ValueError):
             return cls()
         known = {k: raw[k] for k in asdict(cls()) if k in raw}
+        known["token"] = _unprotect(str(known.get("token", "")))
         return cls(**known)
 
     def save(self) -> None:
-        self.path().write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False), encoding="utf-8")
+        data = asdict(self)
+        data["token"] = _protect(self.token.strip())
+        self.path().write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Token na dysku - szyfrowany Windows DPAPI (tylko ten uzytkownik Windows na tym
+# komputerze moze go odczytac; skopiowany update.json na innym komputerze nic nie da).
+# Stare pliki z tokenem jawnym tekstem dzialaja dalej i przy zapisie sa szyfrowane.
+# ---------------------------------------------------------------------------
+
+_DPAPI_PREFIX = "dpapi:"
+
+
+def _dpapi(data: bytes, protect: bool) -> bytes:
+    import ctypes
+    from ctypes import wintypes
+
+    class _Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    crypt32, kernel32 = ctypes.windll.crypt32, ctypes.windll.kernel32
+    buf = ctypes.create_string_buffer(data, len(data))
+    src, out = _Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), _Blob()
+    fn = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
+    # flaga 0x1 = CRYPTPROTECT_UI_FORBIDDEN (nigdy nie pokazuj okien)
+    if not fn(ctypes.byref(src), None, None, None, None, 0x1, ctypes.byref(out)):
+        raise OSError("DPAPI: operacja nieudana")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        kernel32.LocalFree(out.pbData)
+
+
+def _protect(token: str) -> str:
+    if not token or sys.platform != "win32":
+        return token
+    import base64
+    try:
+        return _DPAPI_PREFIX + base64.b64encode(_dpapi(token.encode("utf-8"), True)).decode("ascii")
+    except OSError:
+        log.warning("Nie udalo sie zaszyfrowac tokenu - zapisuje bez szyfrowania")
+        return token
+
+
+def _unprotect(stored: str) -> str:
+    if not stored.startswith(_DPAPI_PREFIX):
+        return stored                       # pusty albo stary zapis jawnym tekstem
+    import base64
+    try:
+        return _dpapi(base64.b64decode(stored[len(_DPAPI_PREFIX):]), False).decode("utf-8")
+    except (OSError, ValueError, AttributeError):
+        log.warning("Nie udalo sie odszyfrowac tokenu (inny komputer/uzytkownik?) - wpisz go ponownie")
+        return ""
 
 
 # ---------------------------------------------------------------------------
@@ -143,20 +202,54 @@ def _http_error_message(exc: urllib.error.HTTPError, settings: UpdateSettings) -
         if not settings.token:
             return (f"Nie znaleziono repozytorium {settings.repo}. Jeśli jest prywatne, "
                     "wpisz token w Ustawienia → Ustawienia aktualizacji.")
-        return f"Nie znaleziono repozytorium {settings.repo} lub gałęzi {settings.branch}."
+        return f"Nie znaleziono repozytorium {settings.repo}."
     return f"Błąd GitHub ({exc.code})."
 
 
-def fetch_remote_version(settings: UpdateSettings, timeout: float = 10.0) -> tuple[str, int]:
-    url = (f"https://api.github.com/repos/{settings.repo}/contents/mini_erp/_version.py"
-           f"?ref={urllib.request.quote(settings.branch)}")
+def _get(url: str, settings: UpdateSettings, accept: str, timeout: float) -> bytes:
     try:
-        with urllib.request.urlopen(_request(url, settings, "application/vnd.github.raw"), timeout=timeout) as r:
-            return _parse_version_file(r.read().decode("utf-8"))
+        with urllib.request.urlopen(_request(url, settings, accept), timeout=timeout) as r:
+            return r.read()
     except urllib.error.HTTPError as exc:
         raise UpdateError(_http_error_message(exc, settings)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise UpdateError("Brak połączenia z GitHubem.") from exc
+
+
+_TAG_RE = re.compile(rf"^{re.escape(TAG_PREFIX)}(\d+(?:\.\d+)*)$")
+
+
+def pick_latest_tag(tag_names: list[str]) -> tuple[str, str] | None:
+    """Z nazw tagow wybiera najwyzsze wydanie vX.Y.Z -> (tag, wersja). Inne tagi pomija."""
+    found = [(m.group(1), name) for name in tag_names if (m := _TAG_RE.match(name.strip()))]
+    if not found:
+        return None
+    version, tag = max(found, key=lambda vt: _version_tuple(vt[0]))
+    return tag, version
+
+
+def fetch_latest_release(settings: UpdateSettings, timeout: float = 10.0) -> tuple[str, str, int]:
+    """Najnowsze wydanie w repo: (tag, wersja, runtime). Wersja jest czytana z
+    mini_erp/_version.py W TYM TAGU i musi sie zgadzac z nazwa tagu."""
+    raw = _get(f"https://api.github.com/repos/{settings.repo}/git/matching-refs/tags/{TAG_PREFIX}",
+               settings, "application/vnd.github+json", timeout)
+    try:
+        refs = json.loads(raw.decode("utf-8"))
+        names = [str(r["ref"]).removeprefix("refs/tags/") for r in refs]
+    except (ValueError, TypeError, KeyError) as exc:
+        raise UpdateError("Nieoczekiwana odpowiedź GitHuba (lista wydań).") from exc
+    latest = pick_latest_tag(names)
+    if latest is None:
+        raise UpdateError(f"W repozytorium nie ma jeszcze żadnego wydania (tagu {TAG_PREFIX}X.Y.Z). "
+                          "Wersję wydaje się przez aktualizacja.bat.")
+    tag, tag_version = latest
+    text = _get(f"https://api.github.com/repos/{settings.repo}/contents/mini_erp/_version.py"
+                f"?ref={urllib.request.quote(tag)}", settings, "application/vnd.github.raw", timeout)
+    version, runtime = _parse_version_file(text.decode("utf-8"))
+    if version != tag_version:
+        raise UpdateError(f"Wydanie {tag} jest niespójne: w kodzie jest wersja {version}. "
+                          "Popraw tag w repozytorium.")
+    return tag, version, runtime
 
 
 @dataclass
@@ -164,19 +257,24 @@ class UpdateInfo:
     version: str
     runtime: int
     compatible: bool       # False = potrzebny nowy .exe (zmienil sie __runtime__)
+    tag: str = ""          # tag wydania, z ktorego pobieramy kod (domyslnie v<wersja>)
+
+    @property
+    def ref(self) -> str:
+        return self.tag or f"{TAG_PREFIX}{self.version}"
 
 
 def check_for_update(settings: UpdateSettings | None = None, *, include_failed: bool = False) -> UpdateInfo | None:
-    """Zwraca informacje o nowszej wersji albo None. Rzuca UpdateError przy bledzie."""
+    """Zwraca informacje o nowszym wydaniu albo None. Rzuca UpdateError przy bledzie."""
     settings = settings or UpdateSettings.load()
-    version, runtime = fetch_remote_version(settings)
+    tag, version, runtime = fetch_latest_release(settings)
     if _version_tuple(version) <= _version_tuple(running_version()):
         return None
     boot = _bootstrap()
     if not include_failed and boot and version in boot.failed_versions():
         log.info("Pomijam wersje %s - wczesniej nie wystartowala", version)
         return None
-    return UpdateInfo(version, runtime, runtime <= bundled_runtime())
+    return UpdateInfo(version, runtime, runtime <= bundled_runtime(), tag)
 
 
 def install_update(info: UpdateInfo, settings: UpdateSettings | None = None,
@@ -185,7 +283,7 @@ def install_update(info: UpdateInfo, settings: UpdateSettings | None = None,
     settings = settings or UpdateSettings.load()
     if not info.compatible:
         raise UpdateError("Ta aktualizacja wymaga nowej wersji programu (.exe) - pobierz instalator.")
-    url = f"https://api.github.com/repos/{settings.repo}/zipball/{urllib.request.quote(settings.branch)}"
+    url = f"https://api.github.com/repos/{settings.repo}/zipball/{urllib.request.quote(info.ref)}"
     with tempfile.TemporaryDirectory(prefix="piesel_upd_") as tmp:
         zip_path = Path(tmp) / "code.zip"
         try:

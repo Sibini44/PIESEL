@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from ..formatters import fmt_currency, fmt_qty
+from ..formatters import fmt_currency, fmt_qty, item_label
 from ..searchable_combo import SearchableItemCombo
 from ._common import BaseDialog, CollapsibleSection, _save_cancel_buttons
 
@@ -123,7 +123,7 @@ class SaleDialog(BaseDialog):
         self.client_combo.set_items(clients, label_fn=lambda c: c.name)
 
         self.product_combo = SearchableItemCombo()
-        self.product_combo.set_items(products, label_fn=lambda p: p.name, code_fn=lambda p: p.sku)
+        self.product_combo.set_items(products, label_fn=item_label, code_fn=lambda p: p.sku)
 
         self.quantity_spin = QDoubleSpinBox()
         self.quantity_spin.setRange(0.001, 1_000_000)
@@ -605,7 +605,7 @@ class PriceDialog(BaseDialog):
         self.result_data: dict | None = None
 
         self.product_combo = SearchableItemCombo()
-        self.product_combo.set_items(products, label_fn=lambda p: p.name, code_fn=lambda p: p.sku)
+        self.product_combo.set_items(products, label_fn=item_label, code_fn=lambda p: p.sku)
 
         self.client_combo = SearchableItemCombo()
         self.client_combo.set_items(clients, label_fn=lambda c: c.name)

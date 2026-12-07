@@ -1,8 +1,10 @@
-# PIESEL ERP - zależności
-# Instalacja: pip install -r requirements.txt
+# PIESEL ERP - zaleznosci programu
+# Instalacja: pip install -r requirements.txt   (do pracy nad kodem: requirements-dev.txt)
+#
+# Wersja PySide6 jest PRZYPIETA do tej, ktora siedzi w zbudowanym PIESEL.exe.
+# Aktualizacje kodu z GitHuba uruchamiaja sie na bibliotekach z .exe - gdyby kod
+# uzywal nowszego PySide6 niz w .exe, u uzytkownikow by nie wystartowal.
+# Zmiana wersji tutaj = nowy .exe: release.bat X.Y.Z --runtime
 
 # UI
-PySide6>=6.6.0
-
-# Budowanie instalatora (tylko dev)
-pyinstaller>=6.0.0
+PySide6==6.11.1

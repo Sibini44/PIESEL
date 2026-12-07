@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .formatters import fmt_currency, fmt_qty
+from .formatters import fmt_currency, fmt_qty, item_label
 from .models import Column, ListTableModel
 from .table_view import PieselTableView
 
@@ -145,7 +145,7 @@ class RecipesView(QWidget):
 
         # --- lista produktow ---
         columns = [
-            Column("Produkt",       lambda g: g.product.name),
+            Column("Produkt",       lambda g: item_label(g.product)),
             Column("Składników",    lambda g: len(g.lines) if g.lines else "brak"),
             Column("Koszt na 1 szt.", lambda g: self._group_cost_text(g)),
         ]

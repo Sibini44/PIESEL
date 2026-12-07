@@ -298,9 +298,14 @@ class WarehouseMixin:
             self._notify_error(str(e))
 
 
+    def _producible_items(self) -> tuple[list, list]:
+        """(co mozna wyprodukowac, co mozna zuzyc): produkty i materialy (material tez moze powstac
+        w produkcji, np. transformator ze zlomu); skladnikiem moze byc material albo polprodukt."""
+        products, materials = self.service.list_items(PRODUCT), self.service.list_items(MATERIAL)
+        return products + materials, materials + products
+
     def add_recipe_line(self) -> None:
-        products  = self.service.list_items(PRODUCT)
-        components = self.service.list_items(MATERIAL) + products       # skladnikiem moze byc tez polprodukt
+        products, components = self._producible_items()
         if not products or len(components) < 2:
             self._notifications.notify(kind="info", title="Brakuje danych", subtitle="Dodaj produkt i materiał.")
             return
@@ -357,11 +362,11 @@ class WarehouseMixin:
 
 
     def complete_order(self) -> None:
-        products = self.service.list_items(PRODUCT)
-        if not products:
-            self._notifications.notify(kind="info", title="Brak produktów", subtitle="Dodaj produkt gotowy.")
+        products, materials = self._producible_items()
+        if len(materials) < 2:
+            self._notifications.notify(kind="info", title="Brakuje pozycji",
+                                       subtitle="Dodaj w Magazynie to, co produkujesz, i materiał, z którego powstaje.")
             return
-        materials = self.service.list_items(MATERIAL) + products        # skladnikiem moze byc polprodukt
         dlg = ProductionOrderDialog(products, materials, self, recipes=self.service.list_recipes(),
                                     waste=self._recipe_waste)
         if dlg.exec() != QDialog.Accepted or not dlg.result_data:
@@ -385,11 +390,11 @@ class WarehouseMixin:
     def complete_batch(self) -> None:
         """Produkcja zbiorcza: kilka produktow z jednego zestawu materialow."""
         from .batch_production_dialog import BatchProductionDialog
-        products = self.service.list_items(PRODUCT)
-        if not products:
-            self._notifications.notify(kind="info", title="Brak produktów", subtitle="Dodaj produkt gotowy.")
+        products, materials = self._producible_items()
+        if len(materials) < 2:
+            self._notifications.notify(kind="info", title="Brakuje pozycji",
+                                       subtitle="Dodaj w Magazynie to, co produkujesz, i materiał, z którego powstaje.")
             return
-        materials = self.service.list_items(MATERIAL) + products
         dlg = BatchProductionDialog(products, materials, self, cost_getter=self._component_cost)
         if dlg.exec() != QDialog.Accepted or not dlg.result_data:
             return

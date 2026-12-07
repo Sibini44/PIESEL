@@ -26,6 +26,9 @@ class Consumption(NamedTuple):
 # Usluga: pozycja magazynowa bez stanu (sprzedawana/kupowana, ale nie liczona w magazynie).
 SERVICE = "usluga"
 ITEM_TYPES = {MATERIAL, PRODUCT, SERVICE}
+# Co moze powstac w produkcji: produkt, ale tez material (np. ze zlomu odzyskany transformator, z rozbiorki
+# kabli miedz i plastik). Material z produkcji dostaje partie z kosztem zuzytych skladnikow jak produkt.
+PRODUCIBLE = (PRODUCT, MATERIAL)
 MAX_DEPTH = 8           # maks. liczba poziomow receptury wielopoziomowej
 EPS = 1e-9
 
@@ -133,7 +136,8 @@ class ProductionService:
 
     def add_recipe_line(self, *, product_id: int, material_id: int, quantity_per_unit: float,
                         waste_percent: float = 0.0) -> None:
-        """Skladnikiem moze byc material albo inny produkt (polprodukt z wlasna receptura).
+        """Skladnikiem moze byc material albo inny produkt (polprodukt z wlasna receptura). Recepture moze miec
+        produkt albo material (np. transformator odzyskiwany ze zlomu).
         waste_percent: odpad / zapas dolozony do zuzycia (np. 5 = zuzycie x1,05)."""
         if quantity_per_unit <= 0:
             raise ValueError("Ilosc w recepturze musi byc wieksza od zera.")
@@ -145,12 +149,12 @@ class ProductionService:
         with connect() as connection:
             product = connection.execute("SELECT item_type FROM items WHERE id = ?", (product_id,)).fetchone()
             component = connection.execute("SELECT item_type FROM items WHERE id = ?", (material_id,)).fetchone()
-            if product is None or product["item_type"] != PRODUCT:
-                raise ValueError("Wybierz poprawny produkt.")
+            if product is None or product["item_type"] not in PRODUCIBLE:
+                raise ValueError("Wybierz poprawny produkt lub materiał.")
             if component is None or component["item_type"] not in (MATERIAL, PRODUCT):
                 raise ValueError("Wybierz poprawny składnik (materiał lub półprodukt).")
-            if component["item_type"] == PRODUCT and self._reaches(connection, material_id, product_id):
-                raise ValueError("Taki składnik tworzy pętlę — półprodukt już zawiera ten produkt w swojej recepturze.")
+            if self._reaches(connection, material_id, product_id):
+                raise ValueError("Taki składnik tworzy pętlę — jego receptura już zawiera tę pozycję.")
 
             connection.execute(
                 """
@@ -225,8 +229,8 @@ class ProductionService:
     def _produce(self, connection, product_id: int, quantity: float, note: str,
                  materials: list[dict] | None, depth: int) -> int:
         product = connection.execute("SELECT * FROM items WHERE id = ?", (product_id,)).fetchone()
-        if product is None or product["item_type"] != PRODUCT:
-            raise ProductionError("Wybierz poprawny produkt.")
+        if product is None or product["item_type"] not in PRODUCIBLE:
+            raise ProductionError("Wybierz poprawny produkt lub materiał.")
         sub_ids: list[int] = []
 
         if materials is not None:
@@ -241,8 +245,10 @@ class ProductionService:
                     "SELECT id, name, unit, stock_quantity, item_type FROM items WHERE id = ?",
                     (entry["material_id"],),
                 ).fetchone()
-                if row is None or row["item_type"] not in (MATERIAL, PRODUCT) or row["id"] == product_id:
+                if row is None or row["item_type"] not in (MATERIAL, PRODUCT):
                     raise ProductionError("Wybierz poprawny material.")
+                if row["id"] == product_id:
+                    raise ProductionError(f"„{row['name']}” nie może powstać z samego siebie — usuń go z listy zużycia.")
                 consumption.append({
                     "material_id": row["id"], "used": used_qty, "waste": 0.0,
                     "name": row["name"], "unit": row["unit"],
@@ -362,14 +368,17 @@ class ProductionService:
         with connect() as connection:
             for pid in product_ids:
                 row = connection.execute("SELECT item_type FROM items WHERE id = ?", (pid,)).fetchone()
-                if row is None or row["item_type"] != PRODUCT:
-                    raise ProductionError("Wybierz poprawny produkt.")
+                if row is None or row["item_type"] not in PRODUCIBLE:
+                    raise ProductionError("Wybierz poprawny produkt lub materiał.")
             shortages, names = [], {}
             for mid, qty in merged.items():
                 row = connection.execute("SELECT name, unit, stock_quantity, item_type FROM items WHERE id = ?",
                                          (mid,)).fetchone()
-                if row is None or row["item_type"] not in (MATERIAL, PRODUCT) or mid in product_ids:
-                    raise ProductionError("Wybierz poprawny materiał (produkt nie może zużywać samego siebie).")
+                if row is None or row["item_type"] not in (MATERIAL, PRODUCT):
+                    raise ProductionError("Wybierz poprawny materiał.")
+                if mid in product_ids:
+                    raise ProductionError(f"„{row['name']}” jest jednocześnie zużywany i produkowany — "
+                                          "pozycja nie może powstać z samej siebie.")
                 names[mid] = row["name"]
                 available = main_available(connection, mid, row["stock_quantity"])
                 if available < qty - EPS:

@@ -297,10 +297,13 @@ class ReportDialog(QDialog):
         ("Zakupy",        "zakupy",   True),
         ("Stan magazynu", "magazyn",  False),
         ("Wynik (P&L)",   "wynik",    True),
+        ("Zyski wg kategorii (firma + portfel)", "zyski", True),
+        ("Portfel — stan aktywów", "portfel", False),
     ]
-    _PRESETS = ["Ten miesiąc", "Poprzedni miesiąc", "Ten kwartał", "Ten rok", "Poprzedni rok", "Własny zakres…"]
+    _PRESETS = ["Ten miesiąc", "Poprzedni miesiąc", "Ten kwartał", "Ten rok", "Poprzedni rok", "Od początku",
+                "Własny zakres…"]
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, initial_key: str | None = None, initial_preset: str | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Raporty")
         self.setMinimumSize(900, 640)
@@ -315,7 +318,7 @@ class ReportDialog(QDialog):
 
         # --- panel lewy ---
         left = QWidget()
-        left.setMaximumWidth(250)
+        left.setMaximumWidth(270)
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 8, 0)
         left_layout.setSpacing(8)
@@ -327,7 +330,9 @@ class ReportDialog(QDialog):
             rb.setProperty("report_key", key)
             self._type_group.addButton(rb)
             left_layout.addWidget(rb)
-        self._type_group.buttons()[0].setChecked(True)
+        start = next((b for b in self._type_group.buttons() if b.property("report_key") == initial_key),
+                     self._type_group.buttons()[0])
+        start.setChecked(True)
 
         self._period_box = QGroupBox("Okres")
         period_layout = QVBoxLayout(self._period_box)
@@ -383,7 +388,12 @@ class ReportDialog(QDialog):
 
         self._current_html: str = ""
         self._today = QDate.currentDate()
-        self._apply_preset(0)
+        preset = self._PRESETS.index(initial_preset) if initial_preset in self._PRESETS else 0
+        if preset:
+            self._preset.blockSignals(True)
+            self._preset.setCurrentIndex(preset)
+            self._preset.blockSignals(False)
+        self._apply_preset(preset)
 
         # Raport odswieza sie sam po kazdej zmianie rodzaju albo okresu
         self._type_group.buttonClicked.connect(lambda *_: self._generate())
@@ -420,9 +430,11 @@ class ReportDialog(QDialog):
             start, end = QDate(y, 1, 1), today
         elif index == 4:      # poprzedni rok
             start, end = QDate(y - 1, 1, 1), QDate(y - 1, 12, 31)
+        elif index == 5:      # od poczatku
+            start, end = QDate(2000, 1, 1), today
         else:                 # wlasny zakres - zostawiamy daty bez zmian
             start, end = self._date_from.date(), self._date_to.date()
-        self._custom.setVisible(index == 5)
+        self._custom.setVisible(index == 6)
         for edit, value in ((self._date_from, start), (self._date_to, end)):
             edit.blockSignals(True)
             edit.setDate(value)
@@ -457,6 +469,10 @@ class ReportDialog(QDialog):
                 html = rs.report_zakupy(d_from, d_to)
             elif key == "magazyn":
                 html = rs.report_magazyn()
+            elif key == "zyski":
+                html = rs.report_zyski(d_from, d_to)
+            elif key == "portfel":
+                html = rs.report_portfel()
             else:
                 html = rs.report_wynik(d_from, d_to)
         except Exception as exc:

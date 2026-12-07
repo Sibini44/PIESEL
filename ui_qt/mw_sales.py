@@ -4,7 +4,7 @@ from __future__ import annotations
 import difflib
 from typing import Any
 from PySide6.QtWidgets import QDialog, QMessageBox
-from mini_erp.models import PRODUCT
+from mini_erp.models import MATERIAL, PRODUCT
 from mini_erp.sales_service import SalesError
 from mini_erp.receivables_service import ReceivablesError
 from mini_erp.customer_order_service import OrderError
@@ -26,6 +26,12 @@ from .item_models import SERVICE
 
 
 class SalesMixin:
+
+    def _sellable_items(self) -> list:
+        """Co mozna sprzedac / zamowic / wycenic: produkty, materialy (np. surowiec, zlom, odzyskane
+        czesci) i uslugi. Material schodzi z magazynu przy sprzedazy tak samo jak produkt."""
+        return (self.service.list_items(PRODUCT) + self.service.list_items(MATERIAL)
+                + self.service.list_items(SERVICE))
 
     def add_client(self) -> None:
         dlg = ClientDialog(self)
@@ -97,12 +103,12 @@ class SalesMixin:
 
     def record_sale(self, client=None) -> None:
         clients  = self.sales_service.list_clients()
-        products = self.service.list_items(PRODUCT) + self.service.list_items(SERVICE)
+        products = self._sellable_items()
         if not clients:
             self._notifications.notify(kind="info", title="Brak klientów", subtitle="Dodaj najpierw klienta.")
             return
         if not products:
-            self._notifications.notify(kind="info", title="Brak produktów", subtitle="Dodaj produkt gotowy.")
+            self._notifications.notify(kind="info", title="Brak produktów", subtitle="Dodaj produkt albo materiał w Magazynie.")
             return
         dlg = SaleDialog(clients, products, self,
                          price_service=self._price_service)
@@ -179,12 +185,12 @@ class SalesMixin:
 
     def new_customer_order(self) -> None:
         clients  = self.sales_service.list_clients()
-        products = self.service.list_items(PRODUCT) + self.service.list_items(SERVICE)
+        products = self._sellable_items()
         if not clients:
             self._notifications.notify(kind="info", title="Brak klientów", subtitle="Dodaj najpierw klienta.")
             return
         if not products:
-            self._notifications.notify(kind="info", title="Brak produktów", subtitle="Dodaj produkt gotowy.")
+            self._notifications.notify(kind="info", title="Brak produktów", subtitle="Dodaj produkt albo materiał w Magazynie.")
             return
         dlg = SaleDialog(clients, products, self, price_service=self._price_service, order_mode=True)
         if dlg.exec() != QDialog.Accepted or not dlg.result_data:
@@ -318,10 +324,10 @@ class SalesMixin:
     # ------------------------------------------------------------------
 
     def add_price(self) -> None:
-        products = self.service.list_items(PRODUCT) + self.service.list_items(SERVICE)
+        products = self._sellable_items()
         clients  = self.sales_service.list_clients()
         if not products:
-            self._notifications.notify(kind="info", title="Brak produktów", subtitle="Dodaj najpierw produkt gotowy.")
+            self._notifications.notify(kind="info", title="Brak produktów", subtitle="Dodaj najpierw produkt albo materiał w Magazynie.")
             return
         # Jesli zaznaczona cena na liscie - preselect
         sel = self._prices_table.selectionModel().selectedRows()

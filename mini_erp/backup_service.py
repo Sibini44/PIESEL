@@ -16,7 +16,7 @@ DEFAULT_BACKUP_DIR = get_app_dir() / "backups"
 
 class BackupService:
     """Tworzy kopie zapasowe bazy SQLite i przechowuje ustawienia
-    (sciezka zapisu) w ~/.piesel_erp/settings.json."""
+    (sciezka zapisu, auto-kopia, logo) w data/settings.json obok programu."""
 
     def __init__(self) -> None:
         self._settings: dict = self._load_settings()

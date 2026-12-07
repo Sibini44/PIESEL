@@ -793,6 +793,11 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         self._act(m_help, "Pokaż podpowiedzi ponownie", self._reset_hints)
         self._act(m_help, "O programie", self._about)
 
+        # Przycisk aktualizacji w prawym gornym rogu - widoczny w kazdym ukladzie nawigacji (tylko w PIESEL.exe).
+        update_btn = self._updates.button()
+        if update_btn is not None:
+            mb.setCornerWidget(update_btn, Qt.TopRightCorner)
+
     def _act(self, menu, text: str, slot, shortcut: str | None = None) -> QAction:
         a = QAction(text, self)
         a.triggered.connect(slot)
@@ -1476,6 +1481,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
                 try:
                     text, number = fn()
                 except Exception:
+                    _log.warning("Asystentka: nie udalo sie pobrac danych", exc_info=True)
                     return "Nie udało się teraz pobrać tych danych.", None
                 return text, open_record(target_tab, number)
             return run
@@ -1984,9 +1990,11 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         self._recipes_by_product = {}
         for line in recipes:
             self._recipes_by_product.setdefault(line.product_id, []).append(line)
+        # Receptury: wszystkie produkty + materialy, ktore maja recepture (np. transformator odzyskiwany ze zlomu)
+        with_recipe = set(self._recipes_by_product)
         self.recipes_view.set_data(
             recipes,
-            [i for i in items if i.item_type == PRODUCT],
+            [i for i in items if i.item_type == PRODUCT or (i.item_type == MATERIAL and i.id in with_recipe)],
             [i for i in items if i.item_type in (MATERIAL, PRODUCT)],
         )
         list_consumptions = getattr(self.service, "list_consumptions", None)

@@ -1,4 +1,4 @@
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 # Numer "srodowiska" .exe (Python, biblioteki, ustawienia PIESEL.spec).
 # Zwieksz o 1, gdy zmiana wymaga NOWEGO .exe - np. nowa biblioteka w

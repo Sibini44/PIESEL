@@ -1,0 +1,35 @@
+# Testy przy kazdym pushu i pull requescie - zepsuta wersja widac na GitHubie
+# (czerwony krzyzyk przy commicie), zanim zainstaluje ja ktos z PIESEL.exe.
+name: Testy
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen     # Qt bez ekranu
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Ta sama wersja Pythona co w PIESEL.exe - kod z aktualizacji dziala na Pythonie z .exe.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Instalacja zaleznosci
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Skladnia wszystkich plikow (to samo sprawdza instalator aktualizacji)
+        run: python -m compileall -q mini_erp ui_qt piesel_bootstrap.py app_qt.py
+
+      - name: Testy
+        run: python -m pytest -q

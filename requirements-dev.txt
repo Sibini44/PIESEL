@@ -1,3 +1,6 @@
 # Narzedzia deweloperskie (nie trafiaja do PIESEL.exe)
 -r requirements.txt
 pytest>=8.0
+
+# Budowanie PIESEL.exe (build.bat / release.bat)
+pyinstaller>=6.0,<7

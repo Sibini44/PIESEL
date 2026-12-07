@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve, QPoint
 from PySide6.QtGui import QPainter, QColor, QBrush, QPen, QPixmap, QPainterPath, QCursor
 from PySide6.QtWidgets import QWidget, QLabel, QHBoxLayout, QVBoxLayout, QGraphicsOpacityEffect
+
+_log = logging.getLogger(__name__)
 
 HISTORY_LIMIT = 50
 
@@ -193,9 +196,9 @@ class NotificationCenter:
         if not sound_path:
             return None
         path = Path(sound_path)
-        print(f"[notifications] szukam dzwieku: {path.resolve()}")
+        _log.debug("Dzwiek powiadomien: %s", path.resolve())
         if not path.exists():
-            print("[notifications] BRAK PLIKU pod ta sciezka - powiadomienia beda bez dzwieku")
+            _log.info("Brak pliku dzwieku %s - powiadomienia beda bez dzwieku", path)
             return None
         try:
             from PySide6.QtMultimedia import QSoundEffect
@@ -206,16 +209,16 @@ class NotificationCenter:
             effect.statusChanged.connect(lambda: self._on_sound_status_changed(effect))
             return effect
         except Exception as exc:
-            print(f"[notifications] dzwiek wylaczony - QtMultimedia niedostepne ({exc})")
+            _log.info("Dzwiek wylaczony - QtMultimedia niedostepne (%s)", exc)
             return None
 
     def _on_sound_status_changed(self, effect) -> None:
         from PySide6.QtMultimedia import QSoundEffect
         status = effect.status()
         if status == QSoundEffect.Error:
-            print("[notifications] BLAD wczytywania dzwieku - zly format/brak backendu audio")
+            _log.warning("Blad wczytywania dzwieku powiadomien - zly format albo brak backendu audio")
         elif status == QSoundEffect.Ready:
-            print("[notifications] dzwiek zaladowany poprawnie")
+            _log.debug("Dzwiek powiadomien zaladowany")
 
     def notify(self, kind: str, title: str, subtitle: str = "",
                icon_path: str | None = None, play_sound: bool = False, on_click=None) -> None:

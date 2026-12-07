@@ -23,6 +23,8 @@ python -m pytest -q
 ```
 
 Testy używają osobnej, tymczasowej bazy — prawdziwe dane z `data/` nie są dotykane.
+Na GitHubie testy uruchamiają się same przy każdym pushu (`.github/workflows/tests.yml`,
+Python 3.14 — ten sam co w PIESEL.exe).
 
 ## Wydawanie wersji
 
@@ -30,11 +32,18 @@ Wersja programu jest w jednym miejscu: `mini_erp/_version.py` (`__version__`).
 
 ### Aktualizacja kodu (zwykle) — bez nowego .exe
 
+PIESEL.exe instaluje tylko **wydania** — tagi `vX.Y.Z` w repozytorium. Zwykły
+`git push` na `main` nie trafia do użytkowników, więc można spokojnie wysyłać
+niedokończoną pracę; do ludzi idzie dopiero to, co oznaczysz jako wydanie.
+
 1. Zmień kod i sprawdź go (`python app_qt.py`, testy).
-2. Uruchom `aktualizacja.bat` — poda nową wersję, uruchomi testy, zrobi commit i `git push`.
-3. Każdy `PIESEL.exe` przy starcie sprawdzi repozytorium na GitHubie i zaproponuje
-   instalację (albo ręcznie: *Ustawienia → Sprawdź aktualizacje…*). Pobierany jest
-   tylko kod (`mini_erp/`, `ui_qt/`, `assets/`) do `data\code_updates\`.
+2. Uruchom `aktualizacja.bat` — poda nową wersję, uruchomi testy, pokaże zmiany,
+   zrobi commit, tag `vX.Y.Z` i wyśle oba na GitHuba (wymaga Git for Windows).
+3. Każdy `PIESEL.exe` kilka sekund po starcie sprawdzi najnowsze wydanie na GitHubie i zapyta
+   o instalację (*Zainstaluj i uruchom ponownie* / *Później* / *Pomiń tę wersję*).
+   W prawym górnym rogu okna jest przycisk **Aktualizacje** — klik sprawdza ręcznie,
+   a gdy jest nowa wersja, przycisk podświetla się jako *Aktualizacja X.Y.Z*.
+   Pobierany jest tylko kod (`mini_erp/`, `ui_qt/`, `assets/`) do `data\code_updates\`.
 
 Zabezpieczenia: pliki z błędem składni nie zostaną zainstalowane; jeśli program
 z aktualizacją nie wystartuje, następne uruchomienie wraca do wersji wbudowanej
@@ -56,6 +65,8 @@ w `requirements.txt` albo zmiany `PIESEL.spec`. Wtedy:
 
 `--runtime` podbija `__runtime__` — starsze .exe nie zainstalują takiej wersji
 z repo, tylko poproszą o nowy instalator. Wynik w folderze `releases\`.
+Potem uruchom `aktualizacja.bat` i wciśnij Enter przy numerze wersji — powstanie
+tag `v2.0.0`, z którego starsze programy dowiedzą się o nowej wersji.
 Sam build bez zmiany wersji: `build.bat`.
 
 ## Struktura

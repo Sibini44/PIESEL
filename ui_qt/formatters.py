@@ -7,6 +7,12 @@ uzywamy zawsze tych samych funkcji.
 """
 
 
+def item_label(item) -> str:
+    """Nazwa pozycji na listach wyboru (sprzedaz, produkcja): material oznaczony dopiskiem, zeby nie mylil
+    sie z produktem o podobnej nazwie."""
+    return item.name + (" (materiał)" if getattr(item, "item_type", "") == "material" else "")
+
+
 def fmt_date(value: str | None) -> str:
     """Data z bazy (RRRR-MM-DD...) po polsku: 'DD.MM.RRRR'."""
     try:

@@ -359,3 +359,194 @@ def report_wynik(date_from: date, date_to: date) -> str:
         html += "</table>"
 
     return html + _footer()
+
+
+# ---------------------------------------------------------------------------
+# Zyski wg kategorii (firma + portfel osobisty)
+# ---------------------------------------------------------------------------
+
+def _esc(text) -> str:
+    from html import escape
+    return escape(str(text or ""))
+
+
+def _dmy(iso: str) -> str:
+    try:
+        return datetime.strptime((iso or "")[:10], "%Y-%m-%d").strftime("%d.%m.%Y")
+    except ValueError:
+        return _esc(iso)
+
+
+def _signed(value: float) -> str:
+    cls = "badge-pos" if value > 0.005 else "badge-neg" if value < -0.005 else ""
+    sign = "+" if value > 0.005 else "−" if value < -0.005 else ""
+    return f"<span class='{cls}'>{sign}{_fmt(abs(value))}</span>"
+
+
+def _qty(value: float) -> str:
+    # jak _fmt: kropka dziesietna, twarde spacje w tysiacach - spojnie z kwotami w raportach
+    return f"{value:,.4f}".rstrip("0").rstrip(".").replace(",", " ")
+
+
+def report_zyski(date_from: date, date_to: date) -> str:
+    """Zysk zrealizowany w okresie: sprzedaz firmowa, sprzedaz aktywow, dywidendy, odsetki - podsumowanie,
+    wynik na aktywach i szczegoly kazdej kategorii."""
+    from mini_erp.portfolio_service import PROFIT_CATEGORIES, PortfolioService
+
+    label = f"{date_from.strftime('%d.%m.%Y')} – {date_to.strftime('%d.%m.%Y')}"
+    rep = PortfolioService().profit_report(date_from=date_from.isoformat(), date_to=date_to.isoformat())
+    cats = rep["categories"]
+
+    html = _header("Zyski wg kategorii", label)
+    html += "<table><tr><th>Kategoria</th><th class='num'>Przychód</th><th class='num'>Koszt</th>" \
+            "<th class='num'>Zysk</th><th class='num'>Pozycji</th></tr>"
+    for key, name in PROFIT_CATEGORIES:
+        c = cats[key]
+        html += (f"<tr><td>{name}</td><td class='num'>{_fmt(c['revenue'])}</td>"
+                 f"<td class='num'>{_fmt(c['cost']) if c['cost'] else '—'}</td>"
+                 f"<td class='num'>{_signed(c['profit'])}</td><td class='num'>{c['count']}</td></tr>")
+    html += (f"<tr class='total-row'><td>Razem zysk zrealizowany</td><td></td><td></td>"
+             f"<td class='num'>{_signed(rep['total_profit'])}</td><td></td></tr></table>")
+    notes = [f"Zysk niezrealizowany (aktywa w portfelu wg bieżącej wyceny, stan na dziś): "
+             f"<b>{_signed(rep['unrealized'])}</b> — nie wchodzi do sumy."]
+    if cats["dywidendy"]["count"]:
+        notes.append(f"Dywidendy podane netto; podatek pobrany: {_fmt(cats['dywidendy']['tax'])}.")
+    if cats["sprzedaz"].get("estimated"):
+        notes.append("Część kosztu sprzedaży firmowej jest szacowana (z receptury / średniej ceny zakupu).")
+    html += "<p class='sub'>" + "<br>".join(notes) + "</p>"
+
+    if rep["by_asset"]:
+        html += "<h3 class='section-title'>Wynik na aktywach</h3><table>" \
+                "<tr><th>Aktywo</th><th class='num'>Sprzedaż</th><th class='num'>Dywidendy</th>" \
+                "<th class='num'>Odsetki</th><th class='num'>Razem</th></tr>"
+        for name, r in rep["by_asset"].items():
+            html += (f"<tr><td>{_esc(name)}</td>"
+                     + "".join(f"<td class='num'>{_signed(r[k]) if r[k] else '—'}</td>"
+                               for k in ("aktywa", "dywidendy", "odsetki"))
+                     + f"<td class='num'><b>{_signed(r['total'])}</b></td></tr>")
+        html += "</table>"
+
+    if rep["sales"]:
+        html += "<h3 class='section-title'>Sprzedaż aktywów</h3><table>" \
+                "<tr><th>Data</th><th>Aktywo</th><th class='num'>Ilość</th><th class='num'>Cena</th>" \
+                "<th class='num'>Prowizja</th><th class='num'>Przychód</th><th class='num'>Koszt (FIFO)</th>" \
+                "<th class='num'>Zysk</th></tr>"
+        for s in rep["sales"]:
+            html += (f"<tr><td>{_dmy(s.sold_on)}</td><td class='wrap'>{_esc(s.asset_name)}</td>"
+                     f"<td class='num'>{_qty(s.quantity)}</td><td class='num'>{_fmt(s.unit_price)}</td>"
+                     f"<td class='num'>{_fmt(s.fee) if s.fee else '—'}</td><td class='num'>{_fmt(s.proceeds)}</td>"
+                     f"<td class='num'>{_fmt(s.cost_basis)}</td><td class='num'>{_signed(s.profit)}</td></tr>")
+        c = cats["aktywa"]
+        html += (f"<tr class='total-row'><td colspan='5'>Razem</td><td class='num'>{_fmt(c['revenue'])}</td>"
+                 f"<td class='num'>{_fmt(c['cost'])}</td><td class='num'>{_signed(c['profit'])}</td></tr></table>")
+
+    if rep["dividends"]:
+        html += "<h3 class='section-title'>Dywidendy</h3><table>" \
+                "<tr><th>Data</th><th>Aktywo</th><th class='num'>Brutto</th><th class='num'>Podatek</th>" \
+                "<th class='num'>Netto</th><th>Notatka</th></tr>"
+        for i in rep["dividends"]:
+            html += (f"<tr><td>{_dmy(i.received_on)}</td><td class='wrap'>{_esc(i.asset_name)}</td>"
+                     f"<td class='num'>{_fmt(i.gross)}</td><td class='num'>{_fmt(i.tax)}</td>"
+                     f"<td class='num'>{_fmt(i.amount)}</td><td class='wrap'>{_esc(i.note)}</td></tr>")
+        c = cats["dywidendy"]
+        html += (f"<tr class='total-row'><td colspan='2'>Razem</td><td class='num'>{_fmt(c['revenue'] + c['tax'])}"
+                 f"</td><td class='num'>{_fmt(c['tax'])}</td><td class='num'>{_fmt(c['revenue'])}</td><td></td>"
+                 "</tr></table>")
+
+    if rep["interest"]:
+        html += "<h3 class='section-title'>Odsetki</h3><table>" \
+                "<tr><th>Data</th><th>Konto / aktywo</th><th class='num'>Kwota</th><th>Sposób</th>" \
+                "<th>Notatka</th></tr>"
+        for i in rep["interest"]:
+            html += (f"<tr><td>{_dmy(i.received_on)}</td><td class='wrap'>{_esc(i.asset_name)}</td>"
+                     f"<td class='num'>{_fmt(i.amount)}</td>"
+                     f"<td>{'dopisane do salda' if i.capitalized else 'wypłacone'}</td>"
+                     f"<td class='wrap'>{_esc(i.note)}</td></tr>")
+        html += (f"<tr class='total-row'><td colspan='2'>Razem</td><td class='num'>{_fmt(cats['odsetki']['revenue'])}"
+                 "</td><td></td><td></td></tr></table>")
+
+    if rep["company"]:
+        months: dict[str, list[float]] = {}
+        for s in rep["company"]:
+            m = months.setdefault(s.date[:7], [0.0, 0.0])
+            m[0] += s.revenue
+            m[1] += s.cost
+        html += "<h3 class='section-title'>Sprzedaż (firma) — wg miesięcy</h3><table>" \
+                "<tr><th>Miesiąc</th><th class='num'>Przychód netto</th><th class='num'>Koszt (FIFO)</th>" \
+                "<th class='num'>Marża</th></tr>"
+        for key in sorted(months):
+            rev, cost = months[key]
+            html += (f"<tr><td>{key[5:7]}.{key[:4]}</td><td class='num'>{_fmt(rev)}</td>"
+                     f"<td class='num'>{_fmt(cost)}</td><td class='num'>{_signed(rev - cost)}</td></tr>")
+        c = cats["sprzedaz"]
+        html += (f"<tr class='total-row'><td>Razem</td><td class='num'>{_fmt(c['revenue'])}</td>"
+                 f"<td class='num'>{_fmt(c['cost'])}</td><td class='num'>{_signed(c['profit'])}</td></tr></table>")
+
+    if not any(c["count"] for c in cats.values()):
+        html += "<p>Brak sprzedaży, dywidend i odsetek w tym okresie.</p>"
+    return html + _footer()
+
+
+# ---------------------------------------------------------------------------
+# Portfel - stan aktywow (na dzis)
+# ---------------------------------------------------------------------------
+
+def report_portfel() -> str:
+    from mini_erp.portfolio_service import INTEREST_CLASS, PortfolioService
+
+    svc = PortfolioService()
+    assets = svc.list_assets()
+    summary = svc.portfolio_summary()
+    lots_by_asset: dict[int, list] = {}
+    for lot in svc.list_lots():
+        lots_by_asset.setdefault(lot.asset_id, []).append(lot)
+
+    html = _header("Portfel — stan aktywów", f"Stan na {date.today().strftime('%d.%m.%Y')}")
+    html += (f"<table style='width:auto'><tr><td>Wartość portfela</td><td class='num'><b>"
+             f"{_fmt(summary['total_value'])}</b></td></tr><tr><td>Koszt nabycia</td><td class='num'>"
+             f"{_fmt(summary['total_cost'])}</td></tr><tr><td>Zysk niezrealizowany</td><td class='num'>"
+             f"{_signed(summary['total_profit'])}</td></tr></table>")
+
+    if summary["by_class"]:
+        html += "<h3 class='section-title'>Struktura wg klas</h3><table><tr><th>Klasa</th>" \
+                "<th class='num'>Wartość</th><th class='num'>Udział</th><th class='num'>Koszt</th>" \
+                "<th class='num'>Zysk</th></tr>"
+        for name, b in sorted(summary["by_class"].items(), key=lambda kv: -kv[1]["value"]):
+            html += (f"<tr><td>{_esc(name)}</td><td class='num'>{_fmt(b['value'])}</td>"
+                     f"<td class='num'>{b['share_pct']:.1f}%</td><td class='num'>{_fmt(b['cost'])}</td>"
+                     f"<td class='num'>{_signed(b['profit'])}</td></tr>")
+        html += "</table>"
+
+    if assets:
+        html += "<h3 class='section-title'>Aktywa i zakupy</h3><table><tr><th>Aktywo / zakup</th>" \
+                "<th class='num'>Ilość</th><th class='num'>Cena zakupu</th><th class='num'>Wycena</th>" \
+                "<th class='num'>Wartość</th><th class='num'>Zysk</th><th class='num'>Zysk %</th></tr>"
+        current_class = None
+        for a in assets:                    # list_assets sortuje po klasie - naglowek przy zmianie klasy
+            if a.asset_class_name != current_class:
+                current_class = a.asset_class_name
+                html += (f"<tr><td colspan='7' style='color:#4f46e5;font-weight:700;padding-top:10px'>"
+                         f"{_esc(current_class)}</td></tr>")
+            html += (f"<tr style='background:#f4f5fd'><td class='wrap'><b>{_esc(a.name)}</b></td>"
+                     f"<td class='num'>{_qty(a.quantity)}</td>"
+                     f"<td class='num'>{_fmt(a.purchase_price)}</td><td class='num'>{_fmt(a.current_price)}</td>"
+                     f"<td class='num'><b>{_fmt(a.current_value)}</b></td><td class='num'>{_signed(a.profit)}</td>"
+                     f"<td class='num'>{a.profit_pct:+.1f}%</td></tr>")
+            lots = lots_by_asset.get(a.id, [])
+            if len(lots) > 1:
+                for lot in lots:
+                    profit = lot.profit(a.current_price)
+                    pct = profit / lot.cost * 100 if lot.cost else 0.0
+                    if lot.note == "odsetki":
+                        what = f"odsetki {_dmy(lot.bought_on)}"
+                    else:
+                        what = (("wpłata " if a.asset_class_name == INTEREST_CLASS else "zakup ")
+                                + _dmy(lot.bought_on) + (" — " + _esc(lot.note) if lot.note else ""))
+                    html += (f"<tr><td style='padding-left:18px;color:#5b5f86'>{what}</td>"
+                             f"<td class='num'>{_qty(lot.quantity)}</td><td class='num'>{_fmt(lot.unit_price)}</td>"
+                             f"<td></td><td class='num'>{_fmt(lot.value(a.current_price))}</td>"
+                             f"<td class='num'>{_signed(profit)}</td><td class='num'>{pct:+.1f}%</td></tr>")
+        html += "</table>"
+    else:
+        html += "<p>Portfel jest pusty.</p>"
+    return html + _footer()

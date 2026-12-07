@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from ..formatters import fmt_qty
+from ..formatters import fmt_qty, item_label
 from ..searchable_combo import SearchableItemCombo
 from ._common import BaseDialog, _save_cancel_buttons
 from .sales import SaleDialog
@@ -125,7 +125,7 @@ class RecipeDialog(BaseDialog):
         self.result_data: dict[str, object] | None = None
 
         self.product_combo = SearchableItemCombo()
-        self.product_combo.set_items(products, label_fn=lambda p: p.name, code_fn=lambda p: p.sku)
+        self.product_combo.set_items(products, label_fn=item_label, code_fn=lambda p: p.sku)
 
         self.material_combo = SearchableItemCombo()
         self.material_combo.set_items(
@@ -148,7 +148,7 @@ class RecipeDialog(BaseDialog):
         self.waste_spin.setToolTip("Odpad / zapas doliczany do zużycia, np. 5 % = zużycie ×1,05")
 
         form = QFormLayout()
-        form.addRow("Produkt", self.product_combo)
+        form.addRow("Produkt / materiał", self.product_combo)
         form.addRow("Składnik (materiał lub półprodukt)", self.material_combo)
         form.addRow("Ilość na 1 produkt", self.quantity_spin)
         form.addRow("Odpad / zapas", self.waste_spin)
@@ -162,6 +162,9 @@ class RecipeDialog(BaseDialog):
         material = self.material_combo.selected_object()
         if product is None or material is None:
             self.show_error("Wybierz produkt i składnik.", self.product_combo if product is None else self.material_combo)
+            return
+        if product.id == material.id:
+            self.show_error("Pozycja nie może być składnikiem samej siebie.", self.material_combo)
             return
         self.result_data = {
             "product_id": product.id,
@@ -206,7 +209,8 @@ class ProductionOrderDialog(BaseDialog):
         self._busy = False
 
         self.product_combo = SearchableItemCombo()
-        self.product_combo.set_items(products, label_fn=lambda p: p.name, code_fn=lambda p: p.sku)
+        self.product_combo.set_items(products, label_fn=item_label, code_fn=lambda p: p.sku)
+        self.product_combo.setToolTip("Produkt albo materiał (np. transformator odzyskany ze złomu)")
         self.quantity_spin = QDoubleSpinBox()
         self.quantity_spin.setRange(0.001, 1_000_000)
         self.quantity_spin.setDecimals(3)
@@ -214,7 +218,7 @@ class ProductionOrderDialog(BaseDialog):
         self.note_edit = QLineEdit()
 
         form = QFormLayout()
-        form.addRow("Produkt", self.product_combo)
+        form.addRow("Co powstaje", self.product_combo)
         form.addRow("Ilość do wyprodukowania", self.quantity_spin)
         form.addRow("Notatka", self.note_edit)
 
@@ -478,7 +482,7 @@ class ProductionOrderDialog(BaseDialog):
             )
         elif self.product_combo.selected_object() is not None:
             self._recipe_hint.setText(
-                "Ten produkt nie ma receptury — dodaj zużywane materiały poniżej "
+                "Ta pozycja nie ma receptury — dodaj zużywane materiały poniżej "
                 "(recepturę możesz zdefiniować w zakładce Receptury)."
             )
         else:
@@ -526,6 +530,10 @@ class ProductionOrderDialog(BaseDialog):
         if material is None:
             self.show_error("Wybierz materiał.", self.material_combo)
             return
+        product = self.product_combo.selected_object()
+        if product is not None and product.id == material.id:
+            self.show_error(f"„{material.name}” właśnie produkujesz — nie może być też zużywany.", self.material_combo)
+            return
         qty = self.material_qty_spin.value()
         existing = next((l for l in self._lines if l["material"].id == material.id), None)
         if existing is not None:
@@ -559,7 +567,11 @@ class ProductionOrderDialog(BaseDialog):
     def _save(self) -> None:
         product = self.product_combo.selected_object()
         if product is None:
-            self.show_error("Wybierz produkt.", self.product_combo)
+            self.show_error("Wybierz, co produkujesz.", self.product_combo)
+            return
+        if any(line["material"].id == product.id for line in self._lines):
+            self.show_error(f"„{product.name}” jest na liście zużycia — usuń go, nie może powstać z samego siebie.",
+                            self.materials_table)
             return
         if not self._lines:
             self.show_error(

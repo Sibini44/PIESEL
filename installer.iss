@@ -73,8 +73,26 @@ Name: "{userstartmenu}\{#AppName}";    Filename: "{app}\{#AppExeName}"; Tasks: s
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Uruchom {#AppName}"; Flags: nowait postinstall skipifsilent
 
-[UninstallDelete]
-; Deinstalacja usuwa caly folder aplikacji WLACZNIE z folderem data\
-; (baza danych, backupy, ustawienia). Jesli chcesz zachowac dane przy
-; deinstalacji, skopiuj recznie folder {app}\data przed odinstalowaniem.
-Type: filesandordirs; Name: "{app}"
+; Deinstalacja usuwa tylko pliki programu. Folder {app}\data (baza danych,
+; kopie zapasowe, ustawienia, pobrane aktualizacje kodu) ZOSTAJE - chyba ze
+; uzytkownik wprost na to zgodzi sie w pytaniu ponizej (domyslnie: NIE).
+; Przy deinstalacji cichej (/SILENT, /VERYSILENT) dane zawsze zostaja.
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: String;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+  DataDir := ExpandConstant('{app}\data');
+  if UninstallSilent or not DirExists(DataDir) then
+    Exit;
+  // Polskie litery jako kody Unicode (#$0105 = a z ogonkiem itd.), bo plik .iss nie ma BOM UTF-8.
+  if MsgBox('Usun' + #$0105 + 'c tak' + #$017C + 'e dane programu (baza danych, kopie zapasowe, ustawienia)?' + #13#10#13#10 +
+            DataDir + #13#10#13#10 +
+            'Tej operacji nie mo' + #$017C + 'na cofn' + #$0105 + #$0107 + '. Wybierz NIE, aby zachowa' + #$0107 +
+            ' dane (zalecane).',
+            mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    DelTree(ExpandConstant('{app}'), True, True, True);
+end;

@@ -24,7 +24,7 @@ REM --- Sprawdz czy .venv istnieje ---
 if not exist ".venv\Scripts\python.exe" (
     echo BLAD: Nie znaleziono .venv
     echo Uruchom najpierw: python -m venv .venv
-    echo Nastepnie:        .venv\Scripts\pip install -r requirements.txt
+    echo Nastepnie:        .venv\Scripts\pip install -r requirements-dev.txt
     pause & exit /b 1
 )
 
@@ -37,7 +37,7 @@ set PYI=.venv\Scripts\python.exe -m PyInstaller
 %PYI% --version >nul 2>&1
 if errorlevel 1 (
     echo BLAD: PyInstaller nie znaleziony w .venv
-    echo Uruchom: .venv\Scripts\python.exe -m pip install pyinstaller
+    echo Uruchom: .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
     pause & exit /b 1
 )
 

@@ -14,12 +14,12 @@ from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
     QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
-    QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+    QPlainTextEdit, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from mini_erp.listing_service import (
     CONDITIONS, DEFAULT_MARKUP_PCT, STATUSES, TITLE_MAX, Channel, Draft, ItemRow, ListingError, ListingService,
-    build_description, build_title, suggest_package,
+    build_title, listing_plain_text, suggest_package,
 )
 from ui_qt.formatters import fmt_currency, fmt_qty
 
@@ -83,10 +83,26 @@ class EditDraftDialog(QDialog):
         auto = QPushButton("Podpowiedz paczkę")
         auto.setToolTip("Dobiera paczkę na podstawie wymiarów i wagi")
         auto.clicked.connect(self._auto_package)
+        # Pola, z ktorych generator buduje opis - im wiecej konkretow, tym mniej "szablonowy" tekst.
+        self._highlights = QPlainTextEdit(d.highlights)
+        self._highlights.setPlaceholderText("Jedna cecha w linii, np.\nRęcznie szlifowane krawędzie\n"
+                                            "Impregnowane drewno — wytrzymuje deszcz")
+        self._highlights.setFixedHeight(78)
+        self._usage = QLineEdit(d.usage)
+        self._usage.setPlaceholderText("np. do ogrodu, na balkon, jako prezent dla działkowca")
+        self._in_box = QPlainTextEdit(d.in_box)
+        self._in_box.setPlaceholderText("Jedna pozycja w linii, np.\nBudka\nZestaw wkrętów montażowych")
+        self._in_box.setFixedHeight(58)
         self._desc = QPlainTextEdit(d.description)
         self._desc.setMinimumHeight(190)
         regen = QPushButton("Wygeneruj opis od nowa")
+        regen.setToolTip("Buduje opis z nazwy, materiałów z receptury, wymiarów, wagi, paczki "
+                         "oraz pól Cechy / Zastosowanie / W zestawie.")
         regen.clicked.connect(self._regen)
+        copy_title = QPushButton("Kopiuj tytuł")
+        copy_title.clicked.connect(lambda: QGuiApplication.clipboard().setText(self._title.text().strip()))
+        copy_desc = QPushButton("Kopiuj opis")
+        copy_desc.clicked.connect(lambda: QGuiApplication.clipboard().setText(self._desc.toPlainText().strip()))
 
         price_hint, source = service.suggest_price(row)
         hint = (f"Sugestia: {fmt_currency(price_hint)} ({source})" if price_hint is not None else "Brak ceny w cenniku i kosztu.")
@@ -111,8 +127,13 @@ class EditDraftDialog(QDialog):
         form.addRow("Waga", self._weight)
         pk = QHBoxLayout(); pk.addWidget(self._package, 1); pk.addWidget(auto)
         form.addRow("Sugerowana paczka", pk)
+        form.addRow("Najważniejsze cechy", self._highlights)
+        form.addRow("Zastosowanie", self._usage)
+        form.addRow("W zestawie", self._in_box)
         form.addRow("Opis", self._desc)
-        form.addRow("", regen)
+        actions = QHBoxLayout()
+        actions.addWidget(regen); actions.addStretch(1); actions.addWidget(copy_title); actions.addWidget(copy_desc)
+        form.addRow("", actions)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Save).setText("Zapisz")
@@ -139,21 +160,21 @@ class EditDraftDialog(QDialog):
         self._package.setCurrentText(suggest_package(_none_if_zero(self._weight.value()), _none_if_zero(self._len.value()),
                                                      _none_if_zero(self._wid.value()), _none_if_zero(self._hei.value())))
 
+    def _current_draft(self) -> Draft:
+        return Draft(self._row.item_id, self._title.text().strip(), self._desc.toPlainText().strip(),
+                     _none_if_zero(self._price.value()), self._cond.currentText(),
+                     _none_if_zero(self._weight.value()), _none_if_zero(self._len.value()),
+                     _none_if_zero(self._wid.value()), _none_if_zero(self._hei.value()),
+                     self._package.currentText().strip(), self._highlights.toPlainText().strip(),
+                     self._usage.text().strip(), self._in_box.toPlainText().strip())
+
     def _regen(self) -> None:
         self._auto_package() if not self._package.currentText().strip() else None
-        comps = self._svc._components(self._row.item_id) if self._row.item_type == "produkt" else []
         self._title.setText(build_title(self._row.name, self._cond.currentText()))
-        self._desc.setPlainText(build_description(
-            name=self._row.name, sku=self._row.sku, condition=self._cond.currentText(), stock=self._row.stock,
-            unit=self._row.unit, components=comps, package=self._package.currentText().strip(),
-            weight_kg=_none_if_zero(self._weight.value()), length_cm=_none_if_zero(self._len.value()),
-            width_cm=_none_if_zero(self._wid.value()), height_cm=_none_if_zero(self._hei.value())))
+        self._desc.setPlainText(self._svc.describe(self._row, self._current_draft()))
 
     def _save(self) -> None:
-        d = Draft(self._row.item_id, self._title.text().strip(), self._desc.toPlainText().strip(),
-                  _none_if_zero(self._price.value()), self._cond.currentText(),
-                  _none_if_zero(self._weight.value()), _none_if_zero(self._len.value()),
-                  _none_if_zero(self._wid.value()), _none_if_zero(self._hei.value()), self._package.currentText().strip())
+        d = self._current_draft()
         try:
             self._svc.save_draft(d)
         except ListingError as exc:
@@ -435,24 +456,51 @@ class ListingsTab(QWidget):
         menu.addAction("Nadpisz ogłoszenia od nowa (zaznaczone)…").triggered.connect(lambda: self.generate(overwrite=True))
         menu.addAction("Kopiuj tytuł i opis").triggered.connect(self.copy_text)
         menu.addAction("Zakończ aktywne ogłoszenia zaznaczonych").triggered.connect(self.end_selected)
-        menu.addSeparator()
-        menu.addAction("Eksport do CSV…").triggered.connect(self.export_csv)
         self._more.setMenu(menu)
+
+        self._save_btn = QToolButton(); self._save_btn.setText("Zapisz do pliku")
+        self._save_btn.setPopupMode(QToolButton.InstantPopup)
+        self._save_btn.setToolTip("Zaznaczone ogłoszenia (bez zaznaczenia: wszystkie widoczne z gotowym opisem)")
+        save_menu = QMenu(self._save_btn)
+        save_menu.addAction("Tekst (.txt) — do kopiowania…").triggered.connect(self.export_txt)
+        save_menu.addAction("PDF (.pdf) — każde ogłoszenie na osobnej stronie…").triggered.connect(self.export_pdf)
+        save_menu.addSeparator()
+        save_menu.addAction("Arkusz CSV (.csv)…").triggered.connect(self.export_csv)
+        self._save_btn.setMenu(save_menu)
+
+        # Podglad zaznaczonego ogloszenia - zwykly tekst do zaznaczenia i Ctrl+C albo przyciskami.
+        self._preview = QPlainTextEdit(); self._preview.setReadOnly(True)
+        self._preview.setPlaceholderText("Zaznacz pozycję z wygenerowanym opisem, żeby zobaczyć ogłoszenie.")
+        self._pv_title = QPushButton("Kopiuj tytuł"); self._pv_title.clicked.connect(lambda: self._copy_part("title"))
+        self._pv_desc = QPushButton("Kopiuj opis"); self._pv_desc.clicked.connect(lambda: self._copy_part("desc"))
+        self._pv_all = QPushButton("Kopiuj całość"); self._pv_all.clicked.connect(lambda: self._copy_part("all"))
+        pv_head = QLabel("Podgląd ogłoszenia"); pv_head.setObjectName("subtitle")
+        pv_bar = QHBoxLayout(); pv_bar.setSpacing(6)
+        for b in (self._pv_title, self._pv_desc, self._pv_all):
+            pv_bar.addWidget(b)
+        pv_bar.addStretch(1)
+        preview_box = QWidget()
+        pv = QVBoxLayout(preview_box); pv.setContentsMargins(0, 0, 0, 0); pv.setSpacing(4)
+        pv.addWidget(pv_head); pv.addWidget(self._preview, 1); pv.addLayout(pv_bar)
+        self._splitter = QSplitter(Qt.Horizontal)
+        self._splitter.addWidget(self._table); self._splitter.addWidget(preview_box)
+        self._splitter.setStretchFactor(0, 3); self._splitter.setStretchFactor(1, 2)
 
         top = QHBoxLayout(); top.setSpacing(8)
         for w in (self._search, self._filter, self._materials, self._count):
             top.addWidget(w)
         top.addStretch(1)
         bar = QHBoxLayout(); bar.setSpacing(8)
-        for w in (self._btn_gen, self._btn_edit, self._btn_pub, self._btn_ch, self._more):
+        for w in (self._btn_gen, self._btn_edit, self._btn_pub, self._btn_ch, self._save_btn, self._more):
             bar.addWidget(w)
         bar.addStretch(1)
         info = QLabel("Zaznacz pozycje (Ctrl/Shift) i kliknij „Generuj ogłoszenia”: program przygotuje tytuł, opis, cenę "
-                      "(z cennika, a bez niej koszt + 30%) i sugerowaną paczkę z wymiarów i wagi. Kolumna „Wystawione w” "
+                      "(z cennika, a bez niej koszt + 30%) i sugerowaną paczkę z wymiarów i wagi. Opis będzie konkretniejszy, "
+                      "gdy w „Edytuj…” dopiszesz cechy, zastosowanie i zawartość zestawu. Kolumna „Wystawione w” "
                       "pokazuje serwisy z aktywnym ogłoszeniem; na czerwono — towar bez stanu, który warto zdjąć.")
         info.setObjectName("subtitle"); info.setWordWrap(True)
         root = QVBoxLayout(self); root.setContentsMargins(6, 6, 6, 6); root.setSpacing(6)
-        root.addLayout(top); root.addLayout(bar); root.addWidget(self._table, 1); root.addWidget(info)
+        root.addLayout(top); root.addLayout(bar); root.addWidget(self._splitter, 1); root.addWidget(info)
         self._update_buttons()
 
     def _empty_text(self):
@@ -541,6 +589,28 @@ class ListingsTab(QWidget):
         self._more.setEnabled(True)
         n = len(self._selected_rows())
         self._btn_gen.setText(f"Generuj ogłoszenia ({n})" if n else "Generuj ogłoszenia")
+        self._update_preview()
+
+    def _preview_row(self) -> ItemRow | None:
+        ready = [r for r in self._selected_rows() if r.draft and r.draft.has_content]
+        return ready[0] if ready else None
+
+    def _update_preview(self) -> None:
+        if not hasattr(self, "_preview"):
+            return
+        r = self._preview_row()
+        self._preview.setPlainText(listing_plain_text(r.draft.title, r.draft.description, r.draft.price) if r else "")
+        for b in (self._pv_title, self._pv_desc, self._pv_all):
+            b.setEnabled(r is not None)
+
+    def _copy_part(self, part: str) -> None:
+        r = self._preview_row()
+        if r is None:
+            return
+        d = r.draft
+        text = {"title": d.title, "desc": d.description}.get(part) or listing_plain_text(d.title, d.description)
+        QGuiApplication.clipboard().setText(text.strip())
+        self._notify({"title": "Skopiowano tytuł", "desc": "Skopiowano opis"}.get(part, "Skopiowano ogłoszenie"))
 
     def _context_menu(self, pos) -> None:
         if not self._selected_rows():
@@ -624,21 +694,34 @@ class ListingsTab(QWidget):
         if not rows:
             QMessageBox.information(self, "Ogłoszenia", "Zaznacz pozycję z wygenerowanym opisem.")
             return
-        QGuiApplication.clipboard().setText("\n\n————————\n\n".join(f"{r.draft.title}\n\n{r.draft.description}" for r in rows))
+        QGuiApplication.clipboard().setText(
+            ("\n\n" + "─" * 40 + "\n\n").join(listing_plain_text(r.draft.title, r.draft.description) for r in rows))
         self._notify("Skopiowano tytuł i opis" + (f" ({len(rows)} pozycji)" if len(rows) > 1 else ""))
 
-    def export_csv(self) -> None:
+    def _export(self, kind: str, title: str, filt: str, write: Callable[[str, list[ItemRow]], int]) -> None:
         rows = self._selected_rows() or list(self._shown)
         ready = [r for r in rows if r.draft and r.draft.has_content]
         if not ready:
             QMessageBox.information(self, "Eksport", "Brak pozycji z gotowym opisem — najpierw użyj „Generuj ogłoszenia”.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Eksport ogłoszeń", f"ogloszenia_{date.today().isoformat()}.csv", "CSV (*.csv)")
+        name = (ready[0].name if len(ready) == 1 else f"ogloszenia_{date.today().isoformat()}")
+        name = "".join(ch for ch in name if ch not in '\\/:*?"<>|').strip() or "ogloszenie"
+        path, _ = QFileDialog.getSaveFileName(self, title, f"{name}.{kind}", filt)
         if not path:
             return
         try:
-            n = self._svc.export_csv(path, ready)
+            n = write(path, ready)
         except OSError as exc:
             QMessageBox.warning(self, "Eksport", f"Nie udało się zapisać pliku: {exc}")
             return
-        self._notify(f"Wyeksportowano ogłoszeń: {n}")
+        self._notify(f"Zapisano ogłoszeń: {n} → {path}")
+
+    def export_txt(self) -> None:
+        self._export("txt", "Zapisz ogłoszenia jako tekst", "Tekst (*.txt)", self._svc.export_txt)
+
+    def export_pdf(self) -> None:
+        from ui_qt.listing_export import export_pdf
+        self._export("pdf", "Zapisz ogłoszenia jako PDF", "PDF (*.pdf)", export_pdf)
+
+    def export_csv(self) -> None:
+        self._export("csv", "Eksport ogłoszeń", "CSV (*.csv)", self._svc.export_csv)

@@ -113,7 +113,8 @@ class OfferService:
     def list_products(self) -> list[ProductRef]:
         with self._conn() as conn:
             return [ProductRef(r["id"], r["name"], r["sku"], r["unit"], float(r["stock_quantity"])) for r in conn.execute(
-                "SELECT id, name, sku, unit, stock_quantity FROM items WHERE item_type = 'produkt' ORDER BY name COLLATE NOCASE")]
+                "SELECT id, name, sku, unit, stock_quantity FROM items WHERE item_type IN ('produkt', 'material') "
+                "ORDER BY name COLLATE NOCASE")]
 
     def price_for(self, product_id: int, client_id: int | None) -> tuple[float | None, str]:
         """Cena z cennika: indywidualna klienta, a gdy brak - ogolna. Zwraca (cena, zrodlo)."""

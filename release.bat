@@ -52,8 +52,8 @@ echo ========================================
 echo   Gotowe: releases\PIESEL_v%VER%.zip
 echo ========================================
 echo.
-echo   Pamietaj, zeby wyslac zmiane wersji do repo (aktualizacja.bat
-echo   albo git commit + git push) - inaczej programy z tej paczki
-echo   beda widzialy w repo starsza wersje.
+echo   Teraz wydaj te wersje w repo: aktualizacja.bat i Enter przy pytaniu
+echo   o numer (zostaje %VER%). Powstanie tag v%VER% - starsze programy
+echo   dowiedza sie z niego o nowej wersji i poprosza o nowy instalator.
 echo.
 pause

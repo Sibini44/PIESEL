@@ -69,19 +69,82 @@ def test_inna_wersja_niz_oczekiwana(data, tmp_path):
 
 def test_check_for_update(monkeypatch, data):
     monkeypatch.setattr(cu, "running_version", lambda: "1.0.1")
-    monkeypatch.setattr(cu, "fetch_remote_version", lambda s: ("1.0.1", 1))
+    monkeypatch.setattr(cu, "fetch_latest_release", lambda s: ("v1.0.1", "1.0.1", 1))
     assert cu.check_for_update(cu.UpdateSettings()) is None
-    monkeypatch.setattr(cu, "fetch_remote_version", lambda s: ("1.0.10", 1))
+    monkeypatch.setattr(cu, "fetch_latest_release", lambda s: ("v1.0.10", "1.0.10", 1))
     info = cu.check_for_update(cu.UpdateSettings())
-    assert info.version == "1.0.10" and info.compatible
-    monkeypatch.setattr(cu, "fetch_remote_version", lambda s: ("1.1.0", 2))
+    assert info.version == "1.0.10" and info.compatible and info.ref == "v1.0.10"
+    monkeypatch.setattr(cu, "fetch_latest_release", lambda s: ("v1.1.0", "1.1.0", 2))
     assert cu.check_for_update(cu.UpdateSettings()).compatible is False
 
 
+def test_najnowszy_tag_wydania():
+    tags = ["v1.0.9", "v1.0.10", "v1.0.2", "test", "v2.0.0-beta", "1.5.0", "v1.0"]
+    assert cu.pick_latest_tag(tags) == ("v1.0.10", "1.0.10")
+    assert cu.pick_latest_tag(["test", "nightly"]) is None
+
+
+class _Resp:
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _fake_github(monkeypatch, refs, version_files):
+    calls = []
+
+    def urlopen(req, timeout=None):
+        url = req.full_url
+        calls.append(url)
+        if "/git/matching-refs/tags/" in url:
+            return _Resp(json.dumps([{"ref": f"refs/tags/{t}"} for t in refs]).encode())
+        if "/contents/mini_erp/_version.py" in url:
+            ref = url.split("ref=")[1]
+            return _Resp(version_files[ref].encode())
+        raise AssertionError(url)
+
+    monkeypatch.setattr(cu.urllib.request, "urlopen", urlopen)
+    return calls
+
+
+def test_wersja_czytana_z_tagu_nie_z_main(monkeypatch):
+    calls = _fake_github(monkeypatch, ["v1.0.1", "v1.0.2"],
+                         {"v1.0.2": '__version__ = "1.0.2"\n__runtime__ = 1\n'})
+    assert cu.fetch_latest_release(cu.UpdateSettings()) == ("v1.0.2", "1.0.2", 1)
+    assert any("ref=v1.0.2" in c for c in calls)
+    assert not any("main" in c for c in calls)
+
+
+def test_tag_niezgodny_z_kodem_jest_odrzucany(monkeypatch):
+    _fake_github(monkeypatch, ["v1.0.3"], {"v1.0.3": '__version__ = "1.0.2"\n'})
+    with pytest.raises(cu.UpdateError, match="niespójne"):
+        cu.fetch_latest_release(cu.UpdateSettings())
+
+
+def test_brak_wydan(monkeypatch):
+    _fake_github(monkeypatch, [], {})
+    with pytest.raises(cu.UpdateError, match="wydania"):
+        cu.fetch_latest_release(cu.UpdateSettings())
+
+
 def test_ustawienia_zapis_odczyt(data):
-    cu.UpdateSettings(repo="a/b", branch="dev", token="t", auto_check=False).save()
+    cu.UpdateSettings(repo="a/b", token="t", auto_check=False).save()
     s = cu.UpdateSettings.load()
-    assert (s.repo, s.branch, s.token, s.auto_check) == ("a/b", "dev", "t", False)
+    assert (s.repo, s.token, s.auto_check) == ("a/b", "t", False)
+
+
+def test_stary_plik_ustawien_z_galezia_dalej_sie_wczytuje(data):
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "update.json").write_text(json.dumps({"repo": "a/b", "branch": "main"}), encoding="utf-8")
+    assert cu.UpdateSettings.load().repo == "a/b"
 
 
 # --- piesel_bootstrap: wybor kodu przy starcie ------------------------------
@@ -136,3 +199,19 @@ def test_fallback_czysci_moduly(frozen, tmp_path, monkeypatch):
 def test_version_tuple():
     assert boot.version_tuple("1.0.10") > boot.version_tuple("1.0.9")
     assert boot.version_tuple("2.0") > boot.version_tuple("1.9.9")
+
+
+def test_token_zapisany_zaszyfrowany_i_odczytywany(data):
+    s = cu.UpdateSettings(token="github_pat_SEKRET123")
+    s.save()
+    raw = (data / "update.json").read_text(encoding="utf-8")
+    if sys.platform == "win32":
+        assert "SEKRET123" not in raw
+        assert '"dpapi:' in raw
+    assert cu.UpdateSettings.load().token == "github_pat_SEKRET123"
+
+
+def test_stary_token_jawnym_tekstem_dalej_dziala(data):
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "update.json").write_text(json.dumps({"token": "stary_token"}), encoding="utf-8")
+    assert cu.UpdateSettings.load().token == "stary_token"

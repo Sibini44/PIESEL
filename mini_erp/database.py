@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import re
 import shutil
 import sqlite3
 from pathlib import Path
@@ -7,13 +9,27 @@ from datetime import datetime
 
 from mini_erp.paths import get_app_dir
 
+log = logging.getLogger(__name__)
+
 # Baza danych w folderze "data" OBOK pliku .exe (tryb przenosny, bez UAC).
 # Skopiowanie calego folderu z aplikacja przenosi rowniez baze danych.
 DATABASE_PATH = get_app_dir() / "mini_erp.sqlite3"
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """`with connect() as c:` - na koncu bloku commit (albo rollback przy wyjatku), a potem
+    ZAMKNIECIE polaczenia. Zwykly sqlite3.Connection tylko zatwierdza i zostawia otwarte
+    polaczenie do czasu sprzatniecia przez GC (setki otwartych uchwytow do pliku bazy)."""
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
 def connect() -> sqlite3.Connection:
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = sqlite3.connect(DATABASE_PATH, factory=_ClosingConnection)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
@@ -397,6 +413,89 @@ MIGRATIONS: list[tuple[int, str]] = [
     (21, """
         ALTER TABLE production_orders ADD COLUMN batch_id INTEGER;
     """),
+
+    # Liczniki numerow dokumentow (FV, KOR). Numer nigdy sie nie cofa - takze po usunieciu
+    # ostatniej faktury - wiec raz wydany numer nie trafi drugi raz do innego klienta.
+    # Liczniki startuja od najwyzszych numerow juz zapisanych w bazie.
+    (22, """
+        CREATE TABLE IF NOT EXISTS document_counters (
+            series TEXT NOT NULL,
+            period TEXT NOT NULL,
+            last_number INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (series, period)
+        );
+        INSERT OR IGNORE INTO document_counters (series, period, last_number)
+            SELECT 'FV', substr(invoice_number, 4, 7), MAX(CAST(substr(invoice_number, 12) AS INTEGER))
+            FROM sales WHERE invoice_number GLOB 'FV/[0-9][0-9][0-9][0-9]/[0-9][0-9]/[0-9]*'
+            GROUP BY substr(invoice_number, 4, 7);
+        INSERT OR IGNORE INTO document_counters (series, period, last_number)
+            SELECT 'KOR', substr(number, 5, 7), MAX(CAST(substr(number, 13) AS INTEGER))
+            FROM credit_notes WHERE number GLOB 'KOR/[0-9][0-9][0-9][0-9]/[0-9][0-9]/[0-9]*'
+            GROUP BY substr(number, 5, 7);
+    """),
+
+    # Portfel osobisty: zakupy (transze) w ramach jednego aktywa - dokupienie akcji po innej cenie
+    # nie tworzy osobnej pozycji. portfolio_assets.quantity / purchase_price / purchase_date sa od teraz
+    # wyliczane z transz (suma / srednia wazona / najwczesniejsza data). Kazde dotychczasowe aktywo
+    # dostaje jedna transze z dotychczasowymi danymi.
+    (23, """
+        CREATE TABLE IF NOT EXISTS portfolio_lots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            asset_id INTEGER NOT NULL REFERENCES portfolio_assets(id) ON DELETE CASCADE,
+            quantity REAL NOT NULL CHECK (quantity > 0),
+            unit_price REAL NOT NULL CHECK (unit_price >= 0),
+            bought_on TEXT NOT NULL DEFAULT (date('now', 'localtime')),
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_portfolio_lots_asset ON portfolio_lots (asset_id);
+        INSERT INTO portfolio_lots (asset_id, quantity, unit_price, bought_on)
+            SELECT id, quantity, purchase_price, purchase_date FROM portfolio_assets;
+    """),
+
+    # v24: sprzedaz aktywow (FIFO po zakupach) i dochody z aktywow (odsetki; dywidendy - na przyszlosc).
+    # Sprzedaz trzyma nazwe/klase aktywa na wypadek usuniecia aktywa (pelna sprzedaz usuwa pozycje) oraz
+    # zuzyte zakupy w portfolio_sale_parts - z nich sprzedaz da sie cofnac. Nowa klasa "Konta odsetkowe".
+    (24, """
+        CREATE TABLE IF NOT EXISTS portfolio_sales (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            asset_id INTEGER REFERENCES portfolio_assets(id) ON DELETE SET NULL,
+            asset_name TEXT NOT NULL,
+            asset_class_id INTEGER,
+            asset_class_name TEXT NOT NULL DEFAULT '',
+            quantity REAL NOT NULL CHECK (quantity > 0),
+            unit_price REAL NOT NULL CHECK (unit_price >= 0),
+            fee REAL NOT NULL DEFAULT 0 CHECK (fee >= 0),
+            cost_basis REAL NOT NULL,
+            sold_on TEXT NOT NULL DEFAULT (date('now', 'localtime')),
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS portfolio_sale_parts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sale_id INTEGER NOT NULL REFERENCES portfolio_sales(id) ON DELETE CASCADE,
+            lot_id INTEGER REFERENCES portfolio_lots(id) ON DELETE SET NULL,
+            quantity REAL NOT NULL,
+            unit_price REAL NOT NULL,
+            bought_on TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_portfolio_sale_parts_sale ON portfolio_sale_parts (sale_id);
+        CREATE TABLE IF NOT EXISTS portfolio_income (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            asset_id INTEGER REFERENCES portfolio_assets(id) ON DELETE SET NULL,
+            asset_name TEXT NOT NULL DEFAULT '',
+            kind TEXT NOT NULL DEFAULT 'odsetki' CHECK (kind IN ('odsetki', 'dywidenda')),
+            amount REAL NOT NULL CHECK (amount > 0),
+            received_on TEXT NOT NULL DEFAULT (date('now', 'localtime')),
+            lot_id INTEGER REFERENCES portfolio_lots(id) ON DELETE SET NULL,
+            note TEXT NOT NULL DEFAULT ''
+        );
+        INSERT OR IGNORE INTO asset_classes (name) VALUES ('Konta odsetkowe');
+    """),
+
+    # v25: dywidendy - podatek pobrany u zrodla (amount to kwota netto, ktora wplynela; brutto = amount + tax).
+    (25, """
+        ALTER TABLE portfolio_income ADD COLUMN tax REAL NOT NULL DEFAULT 0;
+    """),
 ]
 
 
@@ -429,12 +528,12 @@ def _backup_before_migration() -> None:
     dest = backups_dir / f"{DATABASE_PATH.stem}_pre_v{highest_known}_{stamp}{DATABASE_PATH.suffix}"
     try:
         shutil.copy2(DATABASE_PATH, dest)
-        print(f"[baza danych] kopia zapasowa przed migracja: {dest.name}")
+        log.info("Kopia zapasowa bazy przed migracja: %s", dest.name)
         _prune_old_backups(backups_dir)
     except OSError as exc:
         # Brak miejsca na dysku, brak uprawnien itp. - nie blokujemy startu
-        # appki z tego powodu, tylko informujemy w konsoli.
-        print(f"[baza danych] UWAGA: nie udalo sie zrobic kopii przed migracja: {exc}")
+        # appki z tego powodu, tylko zapisujemy w logu.
+        log.warning("Nie udalo sie zrobic kopii bazy przed migracja: %s", exc)
 
 
 def _prune_old_backups(backups_dir: Path) -> None:
@@ -449,48 +548,135 @@ def _prune_old_backups(backups_dir: Path) -> None:
         try:
             old.unlink()
         except OSError as exc:
-            print(f"[baza danych] UWAGA: nie udalo sie usunac starej kopii {old.name}: {exc}")
+            log.warning("Nie udalo sie usunac starej kopii %s: %s", old.name, exc)
+
+
+_ADD_COLUMN_RE = re.compile(
+    r"^\s*ALTER\s+TABLE\s+[\"`\[]?(\w+)[\"`\]]?\s+ADD\s+(?:COLUMN\s+)?[\"`\[]?(\w+)", re.IGNORECASE)
+_FK_PRAGMA_RE = re.compile(r"^\s*PRAGMA\s+foreign_keys\b", re.IGNORECASE)
+
+
+def _split_sql(script: str) -> list[str]:
+    """Dzieli skrypt migracji na pojedyncze instrukcje (sqlite3.complete_statement
+    pilnuje, zeby nie ciac w srodku tekstu w apostrofach)."""
+    statements: list[str] = []
+    buf = ""
+    for part in script.split(";"):
+        buf += part + ";"
+        if sqlite3.complete_statement(buf):
+            stmt = buf.strip().rstrip(";").strip()
+            # sam komentarz (np. "-- opis") to nie instrukcja
+            if any(line.strip() and not line.strip().startswith("--") for line in stmt.splitlines()):
+                statements.append(stmt)
+            buf = ""
+    if buf.strip().rstrip(";").strip():
+        statements.append(buf.strip().rstrip(";").strip())
+    return statements
+
+
+def _column_exists(connection: sqlite3.Connection, table: str, column: str) -> bool:
+    rows = connection.execute(f'PRAGMA table_info("{table}")').fetchall()
+    return any(str(r[1]).lower() == column.lower() for r in rows)
+
+
+def _table_exists(connection: sqlite3.Connection, table: str) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+    ).fetchone() is not None
+
+
+def _apply_migration(connection: sqlite3.Connection, version: int, sql: str) -> None:
+    """Jedna migracja = jedna transakcja razem z wpisem do schema_version.
+    Blad w polowie -> ROLLBACK, baza zostaje dokladnie w poprzedniej wersji.
+
+    ALTER TABLE ... ADD COLUMN jest pomijane tylko wtedy, gdy TA kolumna juz
+    istnieje - pozostale instrukcje migracji wykonuja sie normalnie (dawniej
+    blad "duplicate column" przerywal caly skrypt, a wersja i tak byla
+    zapisywana jako wykonana)."""
+    connection.execute("BEGIN")
+    try:
+        for stmt in _split_sql(sql):
+            if _FK_PRAGMA_RE.match(stmt):
+                continue  # klucze obce sa wylaczone na czas wszystkich migracji (patrz _run_migrations)
+            m = _ADD_COLUMN_RE.match(stmt)
+            if m and _column_exists(connection, m.group(1), m.group(2)):
+                log.info("Migracja %s: kolumna %s.%s juz istnieje - pomijam", version, m.group(1), m.group(2))
+                continue
+            connection.execute(stmt)
+        violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+        if violations:
+            log.warning("Migracja %s: %d naruszen kluczy obcych w bazie (np. %s)",
+                        version, len(violations), tuple(violations[0]))
+        connection.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
+        connection.execute("COMMIT")
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+
+
+def _repair_missing_columns(connection: sqlite3.Connection, current_version: int) -> list[str]:
+    """Naprawa baz uszkodzonych przez dawny blad migracji: wersja zapisana jako
+    wykonana, a czesc kolumn z ALTER TABLE ADD COLUMN nigdy nie powstala
+    (np. migracja 20, gdy pierwsza z trzech kolumn juz istniala).
+    Dodaje brakujace kolumny z wykonanych migracji. Uwaga: jesli kiedys
+    jakas migracja celowo usunie kolumne dodana wczesniej, wyklucz ja tutaj."""
+    repaired: list[str] = []
+    for version, sql in MIGRATIONS:
+        if version > current_version:
+            break
+        for stmt in _split_sql(sql):
+            m = _ADD_COLUMN_RE.match(stmt)
+            if not m:
+                continue
+            table, column = m.group(1), m.group(2)
+            if _table_exists(connection, table) and not _column_exists(connection, table, column):
+                connection.execute("BEGIN")
+                try:
+                    connection.execute(stmt)
+                    connection.execute("COMMIT")
+                except BaseException:
+                    connection.execute("ROLLBACK")
+                    raise
+                repaired.append(f"{table}.{column}")
+    if repaired:
+        log.warning("Dodano brakujace kolumny z wczesniejszych migracji: %s", ", ".join(repaired))
+    return repaired
 
 
 def _run_migrations(connection: sqlite3.Connection) -> None:
     """Wykonuje wszystkie migracje, ktorych numer jest wyzszy od wersji zapisanej
     w bazie. Bezpieczne do wywolywania wielokrotnie - juz wykonane migracje
     sa pomijane."""
-    connection.execute(
-        "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"
-    )
-    row = connection.execute("SELECT MAX(version) FROM schema_version").fetchone()
-    current_version = row[0] if row[0] is not None else 0
+    old_isolation = connection.isolation_level
+    connection.isolation_level = None  # transakcje sterowane recznie (BEGIN/COMMIT)
+    try:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"
+        )
+        row = connection.execute("SELECT MAX(version) FROM schema_version").fetchone()
+        current_version = row[0] if row[0] is not None else 0
 
-    applied_now: list[int] = []
-    for version, sql in MIGRATIONS:
-        if version <= current_version:
-            continue
+        # Procedura z dokumentacji SQLite dla przebudowy tabel: klucze obce wylaczone
+        # (PRAGMA nie dziala wewnatrz transakcji, wiec ustawiamy go tutaj), inaczej
+        # DROP TABLE skasowalby kaskadowo powiazane wiersze.
+        connection.execute("PRAGMA foreign_keys = OFF")
         try:
-            # executescript (nie execute) - niektore migracje to wiecej niz
-            # jedna instrukcja SQL naraz (np. przebudowa tabeli w SQLite,
-            # gdzie nie da sie samym ALTER TABLE usunac ograniczenia UNIQUE).
-            connection.executescript(sql)
-        except sqlite3.OperationalError as exc:
-            # Kolumna juz istnieje (np. baza byla tworzona ze swiezego schematu
-            # ktory juz ja mial) - bezpiecznie pomijamy.
-            if "duplicate column" in str(exc).lower():
-                pass
-            else:
-                raise
-        connection.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
-        applied_now.append(version)
-    connection.commit()
+            _repair_missing_columns(connection, current_version)
+            applied_now: list[int] = []
+            for version, sql in MIGRATIONS:
+                if version <= current_version:
+                    continue
+                _apply_migration(connection, version, sql)
+                applied_now.append(version)
+        finally:
+            connection.execute("PRAGMA foreign_keys = ON")
+    finally:
+        connection.isolation_level = old_isolation
 
-    # Prosty log przy starcie - zeby ewentualny rozjazd numeracji (np. wersja
-    # zapisana jako wykonana, ale bez realnej zmiany schematu - tak jak przy
-    # image_path) byl widoczny od razu, a nie dopiero po tracebacku gdzies
-    # w polowie uzywania appki. Projekt nie uzywa modulu logging, wiec zwykly
-    # print - trafia do konsoli, z ktorej odpalana jest aplikacja.
     if applied_now:
-        print(f"[baza danych] zastosowano nowe migracje: {applied_now}")
+        log.info("Zastosowano nowe migracje bazy: %s", applied_now)
     else:
-        print(f"[baza danych] brak nowych migracji (aktualna wersja: {current_version})")
+        log.info("Brak nowych migracji bazy (aktualna wersja: %s)", current_version)
 
 
 def get_schema_status() -> dict:
@@ -514,6 +700,56 @@ def get_schema_status() -> dict:
         "applied_versions": applied,
         "pending": [v for v in known_versions if v > current_version],
     }
+
+
+def next_document_number(connection: sqlite3.Connection, series: str, year: int, month: int,
+                         table: str, column: str) -> str:
+    """Kolejny numer dokumentu "SERIA/RRRR/MM/N" z licznika document_counters.
+
+    Licznik nigdy sie nie cofa (usuniecie ostatniej faktury NIE zwalnia jej numeru).
+    Dodatkowo bierzemy pod uwage najwyzszy numer juz zapisany w tabeli `table`
+    (kolumna `column`) - na wypadek dokumentow sprzed licznika. Wolac wewnatrz
+    tej samej transakcji, w ktorej zapisywany jest dokument."""
+    period = f"{year}/{month:02d}"
+    prefix = f"{series}/{period}/"
+    row = connection.execute(
+        "SELECT last_number FROM document_counters WHERE series = ? AND period = ?", (series, period)
+    ).fetchone()
+    counter = int(row[0]) if row else 0
+    # table/column pochodza wylacznie z kodu serwisow, nie od uzytkownika.
+    existing = connection.execute(
+        f"SELECT MAX(CAST(substr({column}, ?) AS INTEGER)) FROM {table} WHERE {column} LIKE ?",
+        (len(prefix) + 1, prefix + "%"),
+    ).fetchone()[0]
+    number = max(counter, int(existing or 0)) + 1
+    connection.execute(
+        "INSERT INTO document_counters (series, period, last_number) VALUES (?, ?, ?) "
+        "ON CONFLICT (series, period) DO UPDATE SET last_number = excluded.last_number",
+        (series, period, number),
+    )
+    return f"{prefix}{number}"
+
+
+def schema_ahead() -> dict | None:
+    """Sprawdza, czy baza nie jest NOWSZA niz uruchomiony kod - zdarza sie, gdy
+    aktualizacja z GitHuba zdazyla wykonac swoje migracje, a potem program wrocil
+    do starszej wersji wbudowanej w .exe. Zwraca None, gdy wszystko gra, albo
+    {"db_version", "code_version", "backup"} (backup = najnowsza kopia sprzed
+    migracji albo None)."""
+    if not DATABASE_PATH.exists():
+        return None
+    with connect() as connection:
+        if not _table_exists(connection, "schema_version"):
+            return None
+        row = connection.execute("SELECT MAX(version) FROM schema_version").fetchone()
+    db_version = row[0] or 0
+    code_version = max((v for v, _ in MIGRATIONS), default=0)
+    if db_version <= code_version:
+        return None
+    backups = sorted((DATABASE_PATH.parent / "backups").glob(f"{DATABASE_PATH.stem}_pre_v*{DATABASE_PATH.suffix}"),
+                     key=lambda p: p.stat().st_mtime, reverse=True)
+    return {"db_version": db_version, "code_version": code_version,
+            "backup": backups[0] if backups else None}
 
 
 def init_db() -> None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import math
+import zlib
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -53,7 +54,10 @@ CREATE TABLE IF NOT EXISTS listing_drafts (
     width_cm    REAL,
     height_cm   REAL,
     package     TEXT NOT NULL DEFAULT '',
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    highlights  TEXT NOT NULL DEFAULT '',
+    usage       TEXT NOT NULL DEFAULT '',
+    in_box      TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS listings (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,6 +97,9 @@ class Draft:
     width_cm: float | None = None
     height_cm: float | None = None
     package: str = ""
+    highlights: str = ""      # najwazniejsze cechy - jedna w linii (wpisuje uzytkownik)
+    usage: str = ""           # zastosowanie / dla kogo
+    in_box: str = ""          # zawartosc zestawu - jedna pozycja w linii
 
     @property
     def has_content(self) -> bool:
@@ -172,33 +179,153 @@ def _fmt_money(value: float) -> str:
 
 
 def build_title(name: str, condition: str = "nowy") -> str:
+    """Tytul = nazwa. Dopisek tylko, gdy towar NIE jest nowy (kupujacy musi to wiedziec);
+    "— nowy" nic nie wnosi i zjada limit znakow."""
     name = " ".join(name.split())
-    suffix = {"nowy": " — nowy", "powystawowy": " — powystawowy", "używany": " — używany"}.get(condition, "")
+    suffix = {"powystawowy": " — powystawowy", "używany": " — używany"}.get(condition, "")
     title = name + suffix
     if len(title) > TITLE_MAX:
         title = name
     return title[:TITLE_MAX].rstrip()
 
 
-def build_description(*, name: str, sku: str, condition: str, stock: float, unit: str,
-                      components: list[str], package: str, weight_kg, length_cm, width_cm, height_cm) -> str:
-    lines = [name, ""]
-    lines.append(f"Stan: {condition}.")
-    if stock > 0:
-        lines.append(f"Dostępne: {_fmt_qty(stock)} {unit}" + ("" if unit.endswith(".") else "."))
-    if components:
-        lines.append("Wykonanie / materiały: " + ", ".join(components[:8]) + ".")
+# Zdania z kilkoma wariantami: ogloszenia kilku podobnych produktow nie wygladaja jak kopia
+# (serwisy obnizaja pozycje duplikatow). Wariant zalezy od SKU, wiec ten sam produkt dostaje
+# zawsze ten sam tekst - ponowne generowanie nie "skacze".
+_INTRO_WITH_MATERIALS = (
+    "{name} — wykonanie: {mats}.",
+    "{name}. Do wykonania użyliśmy: {mats}.",
+    "{name}. Materiały: {mats}.",
+)
+_CLOSINGS = (
+    "Masz pytanie? Napisz wiadomość — odpowiadamy szybko.",
+    "Chętnie odpowiemy na pytania — napisz wiadomość.",
+    "W razie pytań napisz — chętnie pomożemy.",
+)
+# Dla wyrobow z receptura (wlasna produkcja) - mozna zamowic wiecej albo na wymiar.
+_CLOSINGS_MADE = (
+    "Masz pytanie o wymiary albo wykonanie? Napisz wiadomość — odpowiadamy szybko.",
+    "Potrzebujesz kilku sztuk albo innego wymiaru? Napisz — przygotujemy ofertę.",
+    "Chętnie odpowiemy na pytania o wykonanie — napisz wiadomość.",
+)
+_CONDITION_LINES = {
+    "używany": "Produkt używany — szczegóły widać na zdjęciach.",
+    "powystawowy": "Egzemplarz powystawowy — nie był używany poza ekspozycją.",
+    "uszkodzony opakowanie": "Produkt nowy, opakowanie uszkodzone w transporcie.",
+}
+BULLET = "• "
+
+
+def _variant(options: tuple[str, ...], seed: str) -> str:
+    return options[zlib.crc32(seed.encode("utf-8")) % len(options)]
+
+
+def _join_pl(parts: list[str]) -> str:
+    """["a", "b", "c"] -> "a, b i c" (po polsku, bez przecinka przed "i")."""
+    parts = [p for p in parts if p]
+    if len(parts) <= 1:
+        return "".join(parts)
+    return ", ".join(parts[:-1]) + " i " + parts[-1]
+
+
+def _lines(text: str) -> list[str]:
+    """Pole wielowierszowe -> lista punktow (bez pustych linii i recznie dopisanych punktorow)."""
+    out = []
+    for line in (text or "").splitlines():
+        line = line.strip().lstrip("•-*–—").strip()
+        if line:
+            out.append(line.rstrip(".;,"))
+    return out
+
+
+def _shipping_sentence(package: str) -> str:
+    p = (package or "").strip()
+    if not p or p.startswith("uzupełnij"):
+        return "Sposób wysyłki dopasujemy do zamówienia — napisz, jeśli wolisz odbiór osobisty."
+    if p.startswith("Paczkomat"):
+        size = p.split()[-1]
+        return f"Wysyłamy Paczkomatem InPost (gabaryt {size}) albo kurierem. Starannie pakujemy."
+    if p == "Kurier — paczka":
+        return "Wysyłamy kurierem, starannie zapakowane."
+    if "gabaryt" in p or "paleta" in p:
+        return "Ze względu na rozmiar wysyłamy przesyłką gabarytową — koszt ustalimy indywidualnie. Możliwy odbiór osobisty."
+    if p == "Odbiór osobisty":
+        return "Odbiór osobisty — szczegóły ustalimy w wiadomości."
+    return f"Wysyłka: {p}."
+
+
+def seller_info() -> dict:
+    """Dane firmy z data/company.json (ten sam plik co w Ustawienia → Dane firmy)."""
+    try:
+        import json
+        from mini_erp.paths import get_app_dir
+        raw = json.loads((get_app_dir() / "company.json").read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def build_description(*, name: str, condition: str = "nowy", components: list[str] | None = None,
+                      package: str = "", weight_kg=None, length_cm=None, width_cm=None, height_cm=None,
+                      highlights: str = "", usage: str = "", in_box: str = "", seed: str = "",
+                      seller: dict | None = None, **_ignored) -> str:
+    """Opis ogloszenia jako zwykly tekst - gotowy do wklejenia w Allegro/OLX/Vinted.
+
+    Bez stanow magazynowych i wewnetrznych kodow (SKU): to informacje dla nas, nie dla kupujacego.
+    Im wiecej pol wypelni uzytkownik (cechy, zastosowanie, zestaw), tym mniej generyczny tekst."""
+    name = " ".join(name.split())
+    seed = seed or name
+    mats = []
+    for c in components or []:
+        c = " ".join(str(c).split())
+        if c and c.lower() not in (m.lower() for m in mats):
+            mats.append(c)
+    mats = mats[:5]
+
+    paras: list[str] = []
+    intro = _variant(_INTRO_WITH_MATERIALS, seed).format(name=name, mats=_join_pl(mats)) if mats else f"{name}."
+    paras.append(intro)
+
+    feats = _lines(highlights)
+    if feats:
+        paras.append("Najważniejsze cechy:\n" + "\n".join(BULLET + f for f in feats))
+
+    if usage.strip():
+        u = " ".join(usage.split()).rstrip(".")
+        paras.append(f"Zastosowanie: {u}.")
+
+    spec = []
     dims = [d for d in (length_cm, width_cm, height_cm) if d]
     if len(dims) == 3:
-        lines.append("Wymiary: " + " × ".join(_fmt_qty(float(d)) for d in dims) + " cm.")
+        spec.append("Wymiary: " + " × ".join(_fmt_qty(float(d)) for d in dims) + " cm")
     if weight_kg:
-        lines.append(f"Waga: {_fmt_qty(float(weight_kg))} kg.")
-    lines.append(f"Kod produktu: {sku}.")
-    lines.append("")
-    ship = package if package and not package.startswith("uzupełnij") else "do ustalenia"
-    lines.append(f"Wysyłka: {ship}. Towar starannie zapakujemy.")
-    lines.append("Zdjęcia przedstawiają oferowany towar. Pytania prosimy kierować w wiadomości.")
-    return "\n".join(lines)
+        spec.append(f"Waga: {_fmt_qty(float(weight_kg))} kg")
+    cond_line = _CONDITION_LINES.get(condition)
+    if cond_line:
+        spec.append(cond_line.rstrip("."))
+    if spec:
+        paras.append("Specyfikacja:\n" + "\n".join(BULLET + s for s in spec))
+
+    box = _lines(in_box)
+    if box:
+        paras.append("W zestawie:\n" + "\n".join(BULLET + b for b in box))
+
+    paras.append(_shipping_sentence(package))
+
+    seller = seller if seller is not None else {}
+    if str(seller.get("tax_id", "")).strip():
+        paras.append("Wystawiamy fakturę VAT.")
+
+    paras.append(_variant(_CLOSINGS_MADE if mats else _CLOSINGS, seed + "/end"))
+    return "\n\n".join(paras)
+
+
+def listing_plain_text(title: str, description: str, price: float | None = None) -> str:
+    """Jedno ogloszenie jako tekst do schowka / pliku .txt."""
+    head = title.strip()
+    if price is not None:
+        head += f"\nCena: {_fmt_money(price)}"
+    return f"{head}\n\n{description.strip()}"
 
 
 # --------------------------------------------------------------------------- serwis
@@ -211,6 +338,11 @@ class ListingService:
         conn = connect()
         if not self._ready:
             conn.executescript(SCHEMA)
+            # Kolumny dodane pozniej - starsze bazy maja juz tabele bez nich.
+            have = {r[1] for r in conn.execute("PRAGMA table_info(listing_drafts)")}
+            for col in ("highlights", "usage", "in_box"):
+                if col not in have:
+                    conn.execute(f"ALTER TABLE listing_drafts ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             for n in DEFAULT_CHANNELS:
                 conn.execute("INSERT OR IGNORE INTO listing_channels (name) VALUES (?)", (n,))
             conn.commit()
@@ -290,7 +422,8 @@ class ListingService:
             base = {r["product_id"]: float(r["unit_price"]) for r in
                     conn.execute("SELECT product_id, unit_price FROM prices WHERE client_id IS NULL")}
             drafts = {r["item_id"]: Draft(r["item_id"], r["title"], r["description"], r["price"], r["condition"],
-                                          r["weight_kg"], r["length_cm"], r["width_cm"], r["height_cm"], r["package"])
+                                          r["weight_kg"], r["length_cm"], r["width_cm"], r["height_cm"], r["package"],
+                                          r["highlights"], r["usage"], r["in_box"])
                       for r in conn.execute("SELECT * FROM listing_drafts")}
             lst: dict[int, list[Listing]] = {}
             for r in conn.execute("SELECT l.*, ch.name AS channel_name FROM listings l "
@@ -320,11 +453,21 @@ class ListingService:
                 "SELECT m.name FROM recipe_lines rl JOIN items m ON m.id = rl.material_id "
                 "WHERE rl.product_id = ? ORDER BY rl.quantity_per_unit DESC", (item_id,))]
 
+    def describe(self, row: ItemRow, d: Draft, seller: dict | None = None) -> str:
+        """Opis dla pozycji z biezacymi polami szkicu (tez dla podgladu w oknie edycji)."""
+        return build_description(
+            name=row.name, condition=d.condition,
+            components=self._components(row.item_id) if row.item_type == "produkt" else [],
+            package=d.package, weight_kg=d.weight_kg, length_cm=d.length_cm, width_cm=d.width_cm,
+            height_cm=d.height_cm, highlights=d.highlights, usage=d.usage, in_box=d.in_box,
+            seed=row.sku or row.name, seller=seller_info() if seller is None else seller)
+
     def generate(self, rows: list[ItemRow], overwrite: bool = False,
                  markup_pct: float = DEFAULT_MARKUP_PCT) -> tuple[int, int]:
         """Tworzy/uzupelnia szkice. Domyslnie dotyka tylko pustych pol (nie nadpisuje recznych zmian).
         Zwraca (liczba zmienionych pozycji, liczba pominietych)."""
         changed = skipped = 0
+        seller = seller_info()
         for row in rows:
             d = row.draft or Draft(row.item_id)
             before = (d.title, d.description, d.price, d.package)
@@ -337,11 +480,7 @@ class ListingService:
             if overwrite or not d.package.strip():
                 d.package = suggest_package(d.weight_kg, d.length_cm, d.width_cm, d.height_cm)
             if overwrite or not d.description.strip():
-                d.description = build_description(
-                    name=row.name, sku=row.sku, condition=d.condition, stock=row.stock, unit=row.unit,
-                    components=self._components(row.item_id) if row.item_type == "produkt" else [],
-                    package=d.package, weight_kg=d.weight_kg, length_cm=d.length_cm, width_cm=d.width_cm,
-                    height_cm=d.height_cm)
+                d.description = self.describe(row, d, seller=seller)
             if (d.title, d.description, d.price, d.package) == before and row.draft:
                 skipped += 1
                 continue
@@ -360,13 +499,15 @@ class ListingService:
         with self._conn() as conn:
             conn.execute(
                 "INSERT INTO listing_drafts (item_id,title,description,price,condition,weight_kg,length_cm,width_cm,"
-                "height_cm,package,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now','localtime')) "
+                "height_cm,package,highlights,usage,in_box,updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now','localtime')) "
                 "ON CONFLICT(item_id) DO UPDATE SET title=excluded.title, description=excluded.description, "
                 "price=excluded.price, condition=excluded.condition, weight_kg=excluded.weight_kg, "
                 "length_cm=excluded.length_cm, width_cm=excluded.width_cm, height_cm=excluded.height_cm, "
-                "package=excluded.package, updated_at=excluded.updated_at",
+                "package=excluded.package, highlights=excluded.highlights, usage=excluded.usage, "
+                "in_box=excluded.in_box, updated_at=excluded.updated_at",
                 (d.item_id, d.title, d.description, d.price, d.condition, d.weight_kg, d.length_cm, d.width_cm,
-                 d.height_cm, d.package))
+                 d.height_cm, d.package, d.highlights.strip(), d.usage.strip(), d.in_box.strip()))
 
     # ----- gdzie wystawione
 
@@ -443,6 +584,15 @@ class ListingService:
                 "(SELECT item_id FROM listings WHERE status='aktywne') ORDER BY name COLLATE NOCASE")]
 
     # ----- eksport
+
+    def export_txt(self, path: str, rows: list[ItemRow], with_price: bool = True) -> int:
+        """Ogloszenia jako zwykly tekst (UTF-8) - kazde: tytul, cena, opis; oddzielone linia."""
+        ready = [r for r in rows if r.draft and r.draft.has_content]
+        blocks = [listing_plain_text(r.draft.title, r.draft.description, r.draft.price if with_price else None)
+                  for r in ready]
+        with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+            f.write(("\n\n" + "─" * 40 + "\n\n").join(blocks) + "\n")
+        return len(ready)
 
     def export_csv(self, path: str, rows: list[ItemRow]) -> int:
         with open(path, "w", encoding="utf-8-sig", newline="") as f:

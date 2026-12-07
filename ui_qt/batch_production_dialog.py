@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .formatters import fmt_currency, fmt_qty
+from .formatters import fmt_currency, fmt_qty, item_label
 from .searchable_combo import SearchableItemCombo
 
 RIGHT = int(Qt.AlignRight | Qt.AlignVCenter)
@@ -29,14 +29,15 @@ class BatchProductionDialog(QDialog):
         self._outputs: list[dict] = []     # {"item": Item, "quantity": float, "share": float}
         self._used: list[dict] = []        # {"item": Item, "quantity": float}
 
-        intro = QLabel("Jedno zlecenie: zużywasz kilka materiałów i otrzymujesz kilka produktów. Koszt zużytych "
-                       "materiałów zostanie podzielony między produkty — wpisują się do magazynu z własnym kosztem.")
+        intro = QLabel("Jedno zlecenie: zużywasz kilka materiałów i otrzymujesz kilka produktów albo materiałów "
+                       "(np. ze złomu: transformator, miedź, plastik). Koszt zużytych materiałów zostanie podzielony "
+                       "między to, co powstało — każda pozycja wpisuje się do magazynu z własnym kosztem.")
         intro.setWordWrap(True)
         intro.setObjectName("subtitle")
 
         # ---- produkty
         self._out_combo = SearchableItemCombo()
-        self._out_combo.set_items(self._products, label_fn=lambda p: p.name, code_fn=lambda p: p.sku)
+        self._out_combo.set_items(self._products, label_fn=item_label, code_fn=lambda p: p.sku)
         self._out_qty = self._spin()
         add_out = QPushButton("Dodaj produkt")
         add_out.clicked.connect(self._add_output)
@@ -71,7 +72,7 @@ class BatchProductionDialog(QDialog):
 
         root = QVBoxLayout(self)
         root.addWidget(intro)
-        root.addWidget(self._title("Wyniki produkcji (powstające produkty)"))
+        root.addWidget(self._title("Wyniki produkcji (powstające produkty i materiały)"))
         root.addLayout(self._row(self._out_combo, QLabel("Ilość:"), self._out_qty, add_out))
         root.addWidget(self._out_table, 1)
         root.addWidget(self._mode)
@@ -260,6 +261,10 @@ class BatchProductionDialog(QDialog):
             problems.append("Dodaj przynajmniej jeden produkt.")
         if not self._used:
             problems.append("Dodaj przynajmniej jeden materiał.")
+        made = {r["item"].id for r in self._outputs}
+        for r in self._used:
+            if r["item"].id in made:
+                problems.append(f"„{r['item'].name}” jest jednocześnie zużywany i produkowany — usuń go z jednej listy.")
         for r in self._used:
             if r["quantity"] > r["item"].stock_quantity + 1e-9:
                 problems.append(f"Za mało: {r['item'].name} (potrzeba {fmt_qty(r['quantity'])}, "
