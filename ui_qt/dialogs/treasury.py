@@ -536,25 +536,25 @@ class TreasuryTab(QWidget):
         card = QFrame()
         card.setObjectName("kpiCard")
         card.setMinimumHeight(84)
-        card.setStyleSheet(
-            f"QFrame#kpiCard {{ background-color: {color}; border-radius: 10px; }}"
-        )
         card_layout = QVBoxLayout(card)
-        # na jasnym tle (np. zolta karta) bialy tekst jest nieczytelny - wtedy ciemny
-        bg = QColor(color)
-        light = (0.299 * bg.red() + 0.587 * bg.green() + 0.114 * bg.blue()) > 170
-        fg, fg_dim = ("#1f2937", "rgba(31,41,55,0.8)") if light else ("white", "rgba(255,255,255,0.85)")
-        title_label = QLabel(title.upper())
-        title_label.setStyleSheet(f"color: {fg_dim}; font-size: 11px; font-weight: 600; letter-spacing: 0.5px;")
+        card_layout.setContentsMargins(16, 12, 16, 12)
+        card_layout.setSpacing(2)
+        title_label = QLabel(title)
         card_layout.addWidget(title_label)
         value_label = QLabel("—")
-        value_font = value_label.font()
-        value_font.setPointSize(value_font.pointSize() + 9)
-        value_font.setBold(True)
-        value_label.setFont(value_font)
-        value_label.setStyleSheet(f"color: {fg}; font-size: 24px; font-weight: 700;")
         card_layout.addWidget(value_label)
+        card.kpi_labels = (title_label, value_label)
+        self._style_kpi_card(card, color)
         return card, value_label
+
+    def _style_kpi_card(self, card: QFrame, color: str) -> None:
+        """Wspolny wyglad kafelkow (theme.kpi_card_styles) - czytelny takze dla zoltego kafelka."""
+        from ..theme import BUILT_IN_THEMES, kpi_card_styles
+        css = kpi_card_styles(self._theme or BUILT_IN_THEMES[0], color)
+        title_label, value_label = card.kpi_labels
+        card.setStyleSheet(css["card"])
+        title_label.setStyleSheet(css["title"])
+        value_label.setStyleSheet(css["value"])
 
     def _kpi_colors(self) -> list[str]:
         """Kolory kafelkow - z aktywnego motywu (stat_palette) jesli jest
@@ -588,7 +588,7 @@ class TreasuryTab(QWidget):
         self._theme = theme
         colors = self._kpi_colors()
         for card, color in zip((self._balance_card, self._accounts_card, self._last_tx_card), colors):
-            card.setStyleSheet(f"QFrame#kpiCard {{ background-color: {color}; border-radius: 10px; }}")
+            self._style_kpi_card(card, color)
 
     def refresh(self) -> None:
         accounts = self._svc.list_accounts()

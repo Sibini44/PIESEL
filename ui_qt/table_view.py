@@ -82,6 +82,10 @@ class PieselTableView(QTableView):
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setAlternatingRowColors(True)
+        # Czytelniej bez siatki: wiersze rozdzielaja paski, a pusty naglowek wierszy (model nie ma
+        # numerow) zostawial tylko waski, pusty pasek po lewej.
+        self.setShowGrid(False)
+        self.verticalHeader().setVisible(False)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.horizontalHeader().setSectionsMovable(True)  # ruchome kolumny

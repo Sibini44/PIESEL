@@ -114,7 +114,7 @@ from .profitability_tab import TAB_RENTOWNOSC, ProfitabilityView
 from .formatters import fmt_currency, fmt_qty, trend_text
 from .dialogs import QuestTab, TreasuryTab, PortfolioTab, ask_yes_no
 from .models import Column, ComboBoxDelegate, ListTableModel
-from .theme import Theme, ThemeManager, build_stylesheet
+from .theme import Theme, ThemeManager, build_palette, build_stylesheet, kpi_card_styles
 from .sidebar import SidebarNav
 from .top_nav import TopNav
 from .game_nav import GameNav
@@ -190,7 +190,10 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
 
         self._build_ui()
         self._ui_ready = True   # od teraz wszystkie zakladki i serwisy istnieja
-        self.apply_theme(self._current_theme)
+        # Przy starcie motyw od razu (bez opoznienia z apply_theme) - inaczej okno mignie
+        # przez chwile systemowymi, jasnymi kolorami.
+        self._pending_theme = self._current_theme
+        self._apply_theme_now()
         self._restore_geometry()
         self._wire_links()
         self._install_lazy_views()
@@ -636,10 +639,15 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         style = QSettings("PIESEL", "MainWindow").value("nav_style", "game")
         self._set_nav_style(style if style in ("game", "sidebar", "top") else "game", save=False)
 
-        # Menu Widok: przejscia do modulow
-        for _title, entries in groups:
+        # Menu Widok: przejscia do modulow w jednym podmenu, pogrupowane jak w nawigacji
+        # (30 pozycji wprost w Widoku rozlewalo menu na dwie kolumny).
+        go_menu = self._m_view.addMenu("Przejdź do modułu")
+        for title, entries in groups:
+            if not entries:
+                continue
+            go_menu.addSection(title)
             for idx, label, icon in entries:
-                self._act(self._m_view, f"{icon}  {label}".strip(),
+                self._act(go_menu, f"{icon}  {label}".strip(),
                           lambda _=False, i=idx: self.tabs.setCurrentIndex(i))
 
         self._build_quick_nav(index_by_name)
@@ -1068,6 +1076,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         while self._action_bar.count():
             item = self._action_bar.takeAt(0)
             if item.widget():
+                item.widget().hide()          # od razu znika (deleteLater dopiero w petli zdarzen)
                 item.widget().deleteLater()
 
         # Akcje "niebezpieczne" (usuwanie) chowamy do menu "⋯" - zostaje
@@ -1140,6 +1149,7 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         app = QApplication.instance()
         if app:
             from .display_prefs import transform
+            app.setPalette(build_palette(theme))
             app.setStyleSheet(transform(build_stylesheet(theme)))
             from . import display_prefs
             display_prefs.install(app)
@@ -1160,12 +1170,13 @@ class MainWindow(WarehouseMixin, SalesMixin, PurchasingMixin, SystemMixin, QMain
         for i, card_tuple in enumerate(self._stat_cards):
             card, tl, vl = card_tuple[0], card_tuple[1], card_tuple[2]
             trend_l = card_tuple[3] if len(card_tuple) > 3 else None
-            color = palette[i % len(palette)]
-            card.setStyleSheet(f"QFrame{{background:{color};border-radius:8px;}}")
-            tl.setStyleSheet("color:rgba(255,255,255,200);font-size:10px;font-weight:600;background:transparent;")
-            vl.setStyleSheet("color:#fff;font-size:18px;font-weight:700;background:transparent;")
+            css = kpi_card_styles(self._current_theme, palette[i % len(palette)], "statCard")
+            card.setObjectName("statCard")
+            card.setStyleSheet(css["card"])
+            tl.setStyleSheet(css["title"].replace("font-size: 12px", "font-size: 10px"))
+            vl.setStyleSheet(css["value"].replace("font-size: 24px", "font-size: 18px"))
             if trend_l:
-                trend_l.setStyleSheet("color:rgba(255,255,255,180);font-size:10px;background:transparent;")
+                trend_l.setStyleSheet(css["detail"].replace("font-size: 11px", "font-size: 10px"))
 
     # ------------------------------------------------------------------
     # Pomocnicze

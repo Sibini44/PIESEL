@@ -214,206 +214,737 @@ class ThemeManager:
         self.storage_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-_ARROW_SVG = {
-    "up":   '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6">'
-            '<path d="M1 5 L5 1 L9 5" fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    "down": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6">'
-            '<path d="M1 1 L5 5 L9 1" fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+# ----------------------------------------------------------------------
+# Kolory pochodne. Motyw ma 12 kolorow; odcienie potrzebne w interfejsie (najechanie,
+# zaznaczenie, delikatna siatka tabel, tlo nieaktywnych pol, podpowiedzi...) liczymy z nich,
+# wiec kazdy motyw - takze wlasny, z edytora wygladu - wyglada spojnie bez nowych pol w Theme.
+# ----------------------------------------------------------------------
+
+def _rgb(color: str) -> tuple[int, int, int]:
+    c = (color or "").strip().lstrip("#")
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    try:
+        return int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+    except (ValueError, IndexError):
+        return 128, 128, 128
+
+
+def mix(a: str, b: str, t: float) -> str:
+    """Kolor posredni miedzy a i b: t=0 daje a, t=1 daje b."""
+    ra, ga, ba = _rgb(a)
+    rb, gb, bb = _rgb(b)
+    return "#{:02x}{:02x}{:02x}".format(round(ra + (rb - ra) * t), round(ga + (gb - ga) * t),
+                                        round(ba + (bb - ba) * t))
+
+
+def _luminance(color: str) -> float:
+    def channel(v: int) -> float:
+        v = v / 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = _rgb(color)
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def contrast(a: str, b: str) -> float:
+    """Kontrast WCAG (1-21) miedzy dwoma kolorami."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def is_dark(theme: Theme) -> bool:
+    return _luminance(theme.panel_background) < 0.2
+
+
+def readable(color: str, background: str, toward: str, min_ratio: float = 3.0) -> str:
+    """`color` przesuwany w strone `toward` (zwykle kolor tekstu), az bedzie czytelny na `background`
+    - np. zolty tytul kafelka na jasnym tle robi sie ciemnozloty."""
+    for step in range(11):
+        out = mix(color, toward, step / 10)
+        if contrast(out, background) >= min_ratio:
+            return out
+    return toward
+
+
+def tokens(theme: Theme) -> dict[str, str]:
+    dark = is_dark(theme)
+    panel, bg, text, muted = theme.panel_background, theme.background, theme.text, theme.muted_text
+    accent, border = theme.accent, theme.border
+    return {
+        "alt": mix(panel, bg, 0.55 if dark else 0.45),          # co drugi wiersz tabeli
+        "grid": mix(border, panel, 0.45),                        # delikatne linie i separatory
+        "hover": mix(panel, accent, 0.12 if dark else 0.07),
+        "pressed": mix(panel, accent, 0.22 if dark else 0.14),
+        "selection": mix(panel, accent, 0.36 if dark else 0.18),
+        "header": mix(panel, theme.header_background, 0.55),    # naglowki tabel
+        "input": mix(panel, bg, 0.35) if dark else panel,         # pola: lekko "wpuszczone" w ciemnym motywie
+        "input_border": mix(border, muted, 0.15),
+        "input_hover": mix(border, accent, 0.45),
+        "check_border": mix(border, muted, 0.45),
+        "disabled_bg": mix(panel, bg, 0.5),
+        "disabled_text": mix(muted, panel, 0.45),
+        "placeholder": mix(muted, panel, 0.2),
+        "handle": mix(panel, muted, 0.35 if dark else 0.3),       # suwaki przewijania
+        "handle_hover": mix(panel, muted, 0.6),
+        "tip_bg": theme.header_background if dark else mix(text, "#000000", 0.1),
+        "tip_fg": text if dark else panel,
+        "accent_strong": readable(accent, panel, text, 4.5),      # akcent jako tekst (linki)
+    }
+
+
+def build_palette(theme: Theme):
+    """QPalette z kolorow motywu. Arkusz QSS nie siega wszedzie (paski przewijania stylu Fusion,
+    pola tekstowe bez wlasnej reguly, kalendarz, okna komunikatow, palette(mid) w stylach widzetow) -
+    bez palety ciemny motyw mial tam jasne, systemowe elementy."""
+    from PySide6.QtGui import QColor, QPalette
+
+    t = tokens(theme)
+    dark = is_dark(theme)
+    role, group = QPalette.ColorRole, QPalette.ColorGroup
+    pal = QPalette()
+
+    def put(r, color: str, g=None) -> None:
+        if g is None:
+            pal.setColor(r, QColor(color))
+        else:
+            pal.setColor(g, r, QColor(color))
+
+    put(role.Window, theme.background)
+    put(role.WindowText, theme.text)
+    put(role.Base, theme.panel_background)
+    put(role.AlternateBase, t["alt"])
+    put(role.Text, theme.text)
+    put(role.Button, theme.panel_background)
+    put(role.ButtonText, theme.text)
+    put(role.BrightText, theme.danger)
+    put(role.Highlight, theme.accent)
+    put(role.HighlightedText, theme.accent_text)
+    put(role.ToolTipBase, t["tip_bg"])
+    put(role.ToolTipText, t["tip_fg"])
+    put(role.PlaceholderText, t["placeholder"])
+    put(role.Link, t["accent_strong"])
+    put(role.LinkVisited, theme.accent_hover)
+    put(role.Light, mix(theme.panel_background, "#ffffff", 0.08 if dark else 0.6))
+    put(role.Midlight, mix(theme.panel_background, theme.border, 0.5))
+    put(role.Mid, theme.border)
+    put(role.Dark, mix(theme.border, theme.text, 0.3))
+    put(role.Shadow, mix(theme.border, "#000000", 0.6))
+    for r in (role.Text, role.WindowText, role.ButtonText):
+        put(r, t["disabled_text"], group.Disabled)
+    put(role.Base, t["disabled_bg"], group.Disabled)
+    put(role.Button, t["disabled_bg"], group.Disabled)
+    put(role.Highlight, mix(theme.accent, theme.panel_background, 0.5), group.Disabled)
+    return pal
+
+
+def kpi_card_styles(theme: Theme, color: str, name: str = "kpiCard") -> dict[str, str]:
+    """Wspolny wyglad kafelkow KPI (Pulpit, Portfel osobisty, Konta firmowe): karta delikatnie
+    zabarwiona kolorem kafelka, z paskiem w tym kolorze po lewej, tytul w kolorze kafelka
+    (przyciemniony/rozjasniony do czytelnosci) i duza liczba w kolorze tekstu.
+    Zwraca arkusze: 'card' (dla QFrame o objectName=name), 'title', 'value', 'detail'."""
+    panel = theme.panel_background
+    dark = is_dark(theme)
+    bg = mix(panel, color, 0.15 if dark else 0.08)
+    edge = mix(panel, color, 0.40 if dark else 0.28)
+    title = readable(color, bg, theme.text, 4.0)
+    return {
+        "card": (f"QFrame#{name} {{ background: {bg}; border: 1px solid {edge}; "
+                 f"border-left: 4px solid {color}; border-radius: 12px; }}"),
+        "title": f"color: {title}; font-size: 12px; font-weight: 600; background: transparent; border: none;",
+        "value": f"color: {theme.text}; font-size: 24px; font-weight: 700; background: transparent; border: none;",
+        "detail": f"color: {theme.muted_text}; font-size: 11px; background: transparent; border: none;",
+    }
+
+
+# ----------------------------------------------------------------------
+# Ikonki do arkusza (strzalki pol, ptaszek pol wyboru). QSS przyjmuje tylko pliki, a po nadaniu
+# polom wlasnej ramki Qt przestaje rysowac natywne strzalki - stad male SVG w folderze tymczasowym.
+# ----------------------------------------------------------------------
+
+_ICON_SVG = {
+    "up":    '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6">'
+             '<path d="M1 5 L5 1 L9 5" fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round" '
+             'stroke-linejoin="round"/></svg>',
+    "down":  '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6">'
+             '<path d="M1 1 L5 5 L9 1" fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round" '
+             'stroke-linejoin="round"/></svg>',
+    "check": '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+             '<path d="M2.6 6.3 L5 8.6 L9.4 3.6" fill="none" stroke="{c}" stroke-width="1.9" '
+             'stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "dash":  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+             '<path d="M3 6 H9" stroke="{c}" stroke-width="1.9" stroke-linecap="round"/></svg>',
+    "dot":   '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">'
+             '<circle cx="6" cy="6" r="2.7" fill="{c}"/></svg>',
 }
 
 
-def _arrow_files(color: str, dim: str) -> dict[str, str]:
-    """Strzalki do list rozwijanych i pol liczbowych w kolorze motywu. QSS przyjmuje tylko pliki,
-    a po nadaniu polom wlasnej ramki Qt przestaje rysowac natywne strzalki - stad male SVG
-    zapisywane do folderu tymczasowego. Zwraca sciezki (z ukosnikami) do uzycia w url(...)."""
+def _icon_file(name: str, color: str) -> str | None:
+    """Sciezka (z ukosnikami, do url(...)) do ikonki `name` w kolorze `color`; None, gdy nie da sie zapisac."""
     import tempfile
-    out: dict[str, str] = {}
     folder = Path(tempfile.gettempdir()) / "piesel_ui"
+    f = folder / f"{name}_{''.join(ch for ch in color if ch.isalnum())}.svg"
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        for key, col in (("", color), ("_dim", dim)):
-            for name, svg in _ARROW_SVG.items():
-                f = folder / f"arrow_{name}_{''.join(ch for ch in col if ch.isalnum())}.svg"
-                if not f.exists():
-                    f.write_text(svg.replace("{c}", col), encoding="utf-8")
-                out[name + key] = f.as_posix()
+        if not f.exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            f.write_text(_ICON_SVG[name].replace("{c}", color), encoding="utf-8")
     except OSError:
-        return {}
-    return out
+        return None
+    return f.as_posix()
 
 
 def build_stylesheet(theme: Theme) -> str:
-    """Generuje arkusz QSS na podstawie kolorow motywu. Kafelki statystyk sa
-    stylowane osobno bezposrednio na widzetach (rotacja kolorow), wiec nie
-    ma ich tutaj."""
-    return _base_stylesheet(theme) + _arrows_stylesheet(theme)
+    """Arkusz QSS calej aplikacji z kolorow motywu (patrz tokens). Kafelki KPI maja wlasny,
+    wspolny wyglad z kpi_card_styles - ustawiany na widzetach, bo kazdy ma inny kolor."""
+    return _base_stylesheet(theme) + _icons_stylesheet(theme)
 
 
-def _arrows_stylesheet(theme: Theme) -> str:
-    a = _arrow_files(theme.muted_text, theme.border)
-    if not a:
-        return ""
-    return f"""
-QComboBox::down-arrow {{ image: url("{a['down']}"); width: 10px; height: 6px; }}
-QComboBox::down-arrow:on {{ image: url("{a['up']}"); }}
-QAbstractSpinBox::up-arrow {{ image: url("{a['up']}"); width: 9px; height: 5px; }}
-QAbstractSpinBox::down-arrow {{ image: url("{a['down']}"); width: 9px; height: 5px; }}
-QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off {{ image: url("{a['up_dim']}"); }}
-QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {{ image: url("{a['down_dim']}"); }}
+def _icons_stylesheet(theme: Theme) -> str:
+    t = tokens(theme)
+    up, down = _icon_file("up", theme.muted_text), _icon_file("down", theme.muted_text)
+    up_dim, down_dim = _icon_file("up", t["disabled_text"]), _icon_file("down", t["disabled_text"])
+    check, dash, dot = (_icon_file(n, theme.accent_text) for n in ("check", "dash", "dot"))
+    css = ""
+    if up and down and up_dim and down_dim:
+        css += f"""
+QComboBox::down-arrow {{ image: url("{down}"); width: 10px; height: 6px; }}
+QComboBox::down-arrow:on {{ image: url("{up}"); }}
+QComboBox::down-arrow:disabled {{ image: url("{down_dim}"); }}
+QAbstractSpinBox::up-arrow {{ image: url("{up}"); width: 9px; height: 5px; }}
+QAbstractSpinBox::down-arrow {{ image: url("{down}"); width: 9px; height: 5px; }}
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off {{ image: url("{up_dim}"); }}
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {{ image: url("{down_dim}"); }}
 """
+    if check and dash and dot:
+        css += f"""
+QCheckBox::indicator:checked, QGroupBox::indicator:checked, QAbstractItemView::indicator:checked {{ image: url("{check}"); }}
+QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {{ image: url("{dash}"); }}
+QRadioButton::indicator:checked {{ image: url("{dot}"); }}
+"""
+    return css
 
 
 def _base_stylesheet(theme: Theme) -> str:
+    t = tokens(theme)
+    bg, panel, text, muted = theme.background, theme.panel_background, theme.text, theme.muted_text
+    accent, accent_hover, accent_text = theme.accent, theme.accent_hover, theme.accent_text
+    border, danger, danger_hover = theme.border, theme.danger, theme.danger_hover
+    accent_off = mix(accent, panel, 0.55)
     return f"""
+/* ===================== Podstawa ===================== */
 QMainWindow, QDialog {{
-    background: {theme.background};
+    background: {bg};
 }}
 QWidget {{
-    color: {theme.text};
+    color: {text};
     font-size: 13px;
 }}
 QLabel#title {{
     font-size: 26px;
     font-weight: 700;
-    color: {theme.text};
+    color: {text};
 }}
 QLabel#subtitle {{
-    color: {theme.muted_text};
+    color: {muted};
 }}
+QLabel#sectionTitle {{
+    font-size: 14px;
+    font-weight: 700;
+    color: {text};
+}}
+
+/* ===================== Menu, podpowiedzi, pasek stanu ===================== */
+QMenuBar {{
+    background: {bg};
+    color: {text};
+    border-bottom: 1px solid {t['grid']};
+    padding: 2px 6px;
+}}
+QMenuBar::item {{
+    background: transparent;
+    padding: 5px 10px;
+    border-radius: 6px;
+}}
+QMenuBar::item:selected {{
+    background: {t['hover']};
+}}
+QMenuBar::item:pressed {{
+    background: {t['selection']};
+}}
+QMenu {{
+    background: {panel};
+    color: {text};
+    border: 1px solid {border};
+    padding: 6px;
+}}
+QMenu::item {{
+    padding: 6px 26px 6px 26px;
+    border-radius: 6px;
+    background: transparent;
+}}
+QMenu::item:selected {{
+    background: {t['selection']};
+    color: {text};
+}}
+QMenu::item:disabled {{
+    color: {t['disabled_text']};
+}}
+QMenu::separator {{
+    height: 1px;
+    background: {t['grid']};
+    margin: 5px 8px;
+}}
+QToolTip {{
+    background: {t['tip_bg']};
+    color: {t['tip_fg']};
+    border: 1px solid {t['tip_bg']};
+    border-radius: 6px;
+    padding: 6px 8px;
+}}
+QStatusBar {{
+    background: {bg};
+    color: {muted};
+    border-top: 1px solid {t['grid']};
+}}
+QStatusBar::item {{
+    border: none;
+}}
+
+/* ===================== Przyciski ===================== */
 QPushButton {{
     padding: 7px 14px;
-    border-radius: 5px;
-    border: 1px solid {theme.border};
-    background: {theme.panel_background};
-    color: {theme.text};
+    border-radius: 8px;
+    border: 1px solid {t['input_border']};
+    background: {panel};
+    color: {text};
+}}
+QPushButton:default {{
+    border-color: {accent};
 }}
 QPushButton:hover {{
-    background: {theme.header_background};
+    background: {t['hover']};
+    border-color: {t['input_hover']};
+}}
+QPushButton:pressed {{
+    background: {t['pressed']};
+}}
+QPushButton:checked {{
+    background: {t['selection']};
+    border-color: {accent};
+}}
+QPushButton:disabled {{
+    background: {t['disabled_bg']};
+    color: {t['disabled_text']};
+    border-color: {t['grid']};
 }}
 QPushButton#primary {{
-    background: {theme.accent};
-    color: {theme.accent_text};
-    border: none;
+    background: {accent};
+    color: {accent_text};
+    border: 1px solid {accent};
     font-weight: 600;
 }}
 QPushButton#primary:hover {{
-    background: {theme.accent_hover};
+    background: {accent_hover};
+    border-color: {accent_hover};
+}}
+QPushButton#primary:pressed {{
+    background: {mix(accent_hover, '#000000', 0.12)};
+}}
+QPushButton#primary:disabled {{
+    background: {accent_off};
+    border-color: {accent_off};
+    color: {mix(accent_text, panel, 0.25)};
 }}
 QPushButton#danger {{
-    background: {theme.danger};
-    color: {theme.accent_text};
-    border: none;
+    background: {danger};
+    color: #ffffff;
+    border: 1px solid {danger};
+    font-weight: 600;
 }}
 QPushButton#danger:hover {{
-    background: {theme.danger_hover};
+    background: {danger_hover};
+    border-color: {danger_hover};
 }}
-QTableView {{
-    background: {theme.panel_background};
-    alternate-background-color: {theme.background};
-    gridline-color: {theme.border};
-    selection-background-color: {theme.accent};
-    selection-color: {theme.accent_text};
-    border: 1px solid {theme.border};
-    border-radius: 6px;
+QDialogButtonBox QPushButton {{
+    min-width: 76px;
 }}
-QHeaderView::section {{
-    background: {theme.header_background};
-    color: {theme.text};
-    padding: 6px;
+QToolButton {{
+    padding: 6px 10px;
+    border: 1px solid {t['input_border']};
+    border-radius: 8px;
+    background: {panel};
+    color: {text};
+}}
+QToolButton:hover {{
+    background: {t['hover']};
+    border-color: {t['input_hover']};
+}}
+QToolButton:checked, QToolButton:pressed {{
+    background: {t['selection']};
+    border-color: {accent};
+}}
+QToolButton:disabled {{
+    background: {t['disabled_bg']};
+    color: {t['disabled_text']};
+    border-color: {t['grid']};
+}}
+QToolButton::menu-indicator {{
+    image: none;
+}}
+QLineEdit QToolButton, QTabBar QToolButton {{
+    padding: 1px;
     border: none;
+    background: transparent;
+}}
+
+/* Chipy szybkich filtrow nad listami (filter_chips.py) */
+QPushButton#chip {{
+    border: 1px solid {t['input_border']};
+    border-radius: 11px;
+    padding: 3px 12px;
+    background: transparent;
+    color: {muted};
     font-weight: 600;
 }}
-QTabWidget::pane {{
-    border: 1px solid {theme.border};
-    border-radius: 6px;
-    background: {theme.panel_background};
+QPushButton#chip:hover {{
+    background: {t['hover']};
+    color: {text};
 }}
-QTabBar::tab {{
-    background: {theme.background};
-    color: {theme.muted_text};
-    padding: 8px 16px;
-    border-top-left-radius: 6px;
-    border-top-right-radius: 6px;
+QPushButton#chip:checked {{
+    background: {t['selection']};
+    border-color: {accent};
+    color: {text};
 }}
-QTabBar::tab:selected {{
-    background: {theme.panel_background};
-    color: {theme.text};
-    font-weight: 600;
+
+/* ===================== Pola ===================== */
+QLineEdit, QComboBox, QAbstractSpinBox {{
+    padding: 5px 8px;
+    border: 1px solid {t['input_border']};
+    border-radius: 7px;
+    background: {t['input']};
+    color: {text};
+    selection-background-color: {t['selection']};
+    selection-color: {text};
 }}
-QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox {{
-    padding: 5px 7px;
-    border: 1px solid {theme.border};
+QTextEdit, QPlainTextEdit {{
+    padding: 4px;
+    border: 1px solid {t['input_border']};
+    border-radius: 8px;
+    background: {t['input']};
+    color: {text};
+    selection-background-color: {t['selection']};
+    selection-color: {text};
+}}
+QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover, QTextEdit:hover, QPlainTextEdit:hover {{
+    border-color: {t['input_hover']};
+}}
+QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus {{
+    border-color: {accent};
+}}
+QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {{
+    background: {t['disabled_bg']};
+    color: {t['disabled_text']};
+    border-color: {t['grid']};
+}}
+QLineEdit[readOnly="true"], QTextEdit[readOnly="true"], QPlainTextEdit[readOnly="true"] {{
+    background: {t['alt']};
+}}
+/* pole tekstowe wewnatrz listy rozwijanej / pola liczbowego - ramke ma juz rodzic */
+QComboBox QLineEdit, QComboBox QLineEdit:hover, QComboBox QLineEdit:focus, QComboBox QLineEdit:disabled,
+QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:hover, QAbstractSpinBox QLineEdit:focus,
+QAbstractSpinBox QLineEdit:disabled {{
+    border: none;
+    padding: 0px;
+    margin: 0px;
+    border-radius: 0px;
+    background: transparent;
+}}
+/* edycja w komorce tabeli - bez duzych marginesow */
+QAbstractItemView QLineEdit, QAbstractItemView QComboBox, QAbstractItemView QAbstractSpinBox {{
+    padding: 1px 4px;
     border-radius: 4px;
-    background: {theme.panel_background};
-    color: {theme.text};
+}}
+QComboBox {{
+    padding-right: 26px;
 }}
 QComboBox::drop-down {{
     border: none;
-    width: 20px;
+    width: 24px;
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
 }}
-QDoubleSpinBox, QSpinBox {{
+QComboBox QAbstractItemView {{
+    background: {panel};
+    color: {text};
+    border: 1px solid {border};
+    border-radius: 0px;
+    selection-background-color: {t['selection']};
+    selection-color: {text};
+    outline: none;
+}}
+QAbstractSpinBox {{
     padding-right: 22px;
 }}
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
     subcontrol-origin: border;
     width: 18px;
     border: none;
-    border-left: 1px solid {theme.border};
+    border-left: 1px solid {t['grid']};
     background: transparent;
 }}
 QAbstractSpinBox::up-button {{
     subcontrol-position: top right;
-    border-top-right-radius: 4px;
+    border-top-right-radius: 7px;
 }}
 QAbstractSpinBox::down-button {{
     subcontrol-position: bottom right;
-    border-bottom-right-radius: 4px;
+    border-bottom-right-radius: 7px;
 }}
 QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
-    background: {theme.header_background};
+    background: {t['hover']};
 }}
-QComboBox QAbstractItemView {{
-    background: {theme.panel_background};
-    color: {theme.text};
-    selection-background-color: {theme.accent};
-    selection-color: {theme.accent_text};
-    border: 1px solid {theme.border};
+
+/* ===================== Pola wyboru ===================== */
+QCheckBox, QRadioButton {{
+    spacing: 8px;
+    background: transparent;
+}}
+QCheckBox:disabled, QRadioButton:disabled {{
+    color: {t['disabled_text']};
+}}
+QCheckBox::indicator, QRadioButton::indicator, QGroupBox::indicator, QAbstractItemView::indicator {{
+    width: 16px;
+    height: 16px;
+}}
+QCheckBox::indicator, QGroupBox::indicator, QAbstractItemView::indicator {{
+    border: 1px solid {t['check_border']};
+    border-radius: 4px;
+    background: {t['input']};
+}}
+QRadioButton::indicator {{
+    border: 1px solid {t['check_border']};
+    border-radius: 9px;
+    background: {t['input']};
+}}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover, QGroupBox::indicator:hover {{
+    border-color: {accent};
+}}
+QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate, QRadioButton::indicator:checked,
+QGroupBox::indicator:checked, QAbstractItemView::indicator:checked, QAbstractItemView::indicator:indeterminate {{
+    background: {accent};
+    border-color: {accent};
+}}
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{
+    background: {t['disabled_bg']};
+    border-color: {t['grid']};
+}}
+QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled {{
+    background: {accent_off};
+    border-color: {accent_off};
+}}
+QGroupBox {{
+    border: 1px solid {border};
+    border-radius: 10px;
+    margin-top: 20px;
+    background: transparent;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0px 4px;
+    color: {muted};
+    font-weight: 600;
+}}
+
+/* ===================== Tabele i listy ===================== */
+QTableView, QTreeView, QListView {{
+    background: {panel};
+    alternate-background-color: {t['alt']};
+    border: 1px solid {border};
+    border-radius: 8px;
+    gridline-color: {t['grid']};
+    selection-background-color: {t['selection']};
+    selection-color: {text};
     outline: none;
 }}
+QTableView::item:hover, QTreeView::item:hover, QListView::item:hover {{
+    background: {t['hover']};
+}}
+QTableView::item:selected, QTreeView::item:selected, QListView::item:selected {{
+    background: {t['selection']};
+    color: {text};
+}}
+QHeaderView {{
+    background: {t['header']};
+    border: none;
+}}
+QHeaderView::section {{
+    background: {t['header']};
+    color: {text};
+    padding: 6px 8px;
+    border: none;
+    border-bottom: 1px solid {border};
+    border-right: 1px solid {t['grid']};
+    font-weight: 600;
+}}
+QHeaderView::section:last, QHeaderView::section:only-one {{
+    border-right: none;
+}}
+QHeaderView::section:hover {{
+    background: {t['hover']};
+}}
+QTableCornerButton::section {{
+    background: {t['header']};
+    border: none;
+    border-bottom: 1px solid {border};
+}}
 QListWidget {{
-    background: {theme.panel_background};
-    border: 1px solid {theme.border};
+    border-radius: 8px;
+}}
+
+/* ===================== Paski przewijania ===================== */
+QScrollBar:vertical {{
+    background: transparent;
+    width: 12px;
+    margin: 0px;
+    border: none;
+}}
+QScrollBar:horizontal {{
+    background: transparent;
+    height: 12px;
+    margin: 0px;
+    border: none;
+}}
+QScrollBar::handle:vertical {{
+    background: {t['handle']};
+    min-height: 32px;
+    border-radius: 3px;
+    margin: 2px 3px;
+}}
+QScrollBar::handle:horizontal {{
+    background: {t['handle']};
+    min-width: 32px;
+    border-radius: 3px;
+    margin: 3px 2px;
+}}
+QScrollBar::handle:hover {{
+    background: {t['handle_hover']};
+}}
+QScrollBar::handle:pressed {{
+    background: {muted};
+}}
+QScrollBar::add-line, QScrollBar::sub-line {{
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: none;
+}}
+QScrollBar::add-page, QScrollBar::sub-page {{
+    background: none;
+}}
+QAbstractScrollArea::corner {{
+    background: transparent;
+    border: none;
+}}
+
+/* ===================== Zakladki ===================== */
+QTabWidget::pane {{
+    border: 1px solid {border};
+    border-radius: 12px;
+    background: {panel};
+    top: -1px;
+}}
+QTabBar::tab {{
+    background: transparent;
+    color: {muted};
+    padding: 8px 16px;
+    margin-right: 4px;
+    border: none;
+    border-bottom: 2px solid transparent;
+}}
+QTabBar::tab:hover {{
+    color: {text};
+    background: {t['hover']};
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+}}
+QTabBar::tab:selected {{
+    color: {text};
+    border-bottom: 2px solid {accent};
+}}
+QTabBar::tab:disabled {{
+    color: {t['disabled_text']};
+}}
+
+/* ===================== Postep, suwak, kalendarz ===================== */
+QProgressBar {{
+    border: none;
+    background: {t['grid']};
+    border-radius: 6px;
+    text-align: center;
+    color: {text};
+    min-height: 12px;
+}}
+QProgressBar::chunk {{
+    background: {accent};
     border-radius: 6px;
 }}
-
-QToolButton {{
-    padding: 6px 10px;
-    border: 1px solid {theme.border};
-    border-radius: 5px;
-    background: {theme.panel_background};
-    color: {theme.text};
+QSlider::groove:horizontal {{
+    height: 4px;
+    background: {t['grid']};
+    border-radius: 2px;
 }}
-QToolButton:hover, QToolButton:checked {{
-    background: {theme.header_background};
+QSlider::sub-page:horizontal {{
+    background: {accent};
+    border-radius: 2px;
 }}
-QToolButton::menu-indicator {{
-    image: none;
+QSlider::handle:horizontal {{
+    background: {panel};
+    border: 2px solid {accent};
+    width: 14px;
+    height: 14px;
+    margin: -7px 0px;
+    border-radius: 9px;
 }}
-
-/* --- Panel boczny / gorny pasek / paleta polecen --- */
-QFrame#sidebar {{
-    background: {theme.panel_background};
+QCalendarWidget QWidget#qt_calendar_navigationbar {{
+    background: {panel};
+    border-bottom: 1px solid {t['grid']};
+}}
+QCalendarWidget QToolButton {{
+    background: transparent;
     border: none;
-    border-right: 1px solid {theme.border};
+    color: {text};
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+}}
+QCalendarWidget QToolButton:hover {{
+    background: {t['hover']};
+}}
+QCalendarWidget QAbstractItemView {{
+    background: {panel};
+    color: {text};
+    border: none;
+    border-radius: 0px;
+    selection-background-color: {accent};
+    selection-color: {accent_text};
+    outline: none;
+}}
+
+/* ===================== Panel boczny / gorny pasek / paleta polecen ===================== */
+QFrame#sidebar {{
+    background: {panel};
+    border: none;
+    border-right: 1px solid {border};
 }}
 QLabel#brand {{
     font-size: 17px;
     font-weight: 700;
-    color: {theme.text};
+    color: {text};
     letter-spacing: 1px;
 }}
 QLabel#navGroup {{
-    color: {theme.muted_text};
+    color: {muted};
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 1px;
@@ -423,16 +954,16 @@ QPushButton#navItem {{
     text-align: left;
     padding: 9px 12px;
     border: none;
-    border-radius: 6px;
+    border-radius: 8px;
     background: transparent;
-    color: {theme.text};
+    color: {text};
 }}
 QPushButton#navItem:hover {{
-    background: {theme.header_background};
+    background: {t['hover']};
 }}
 QPushButton#navItem:checked {{
-    background: {theme.accent};
-    color: {theme.accent_text};
+    background: {accent};
+    color: {accent_text};
     font-weight: 600;
 }}
 QPushButton#navCollapse {{
@@ -440,20 +971,20 @@ QPushButton#navCollapse {{
     padding: 8px 12px;
     border: none;
     background: transparent;
-    color: {theme.muted_text};
+    color: {muted};
 }}
 QPushButton#navCollapse:hover {{
-    background: {theme.header_background};
-    color: {theme.text};
+    background: {t['hover']};
+    color: {text};
 }}
 /* --- Nawigacja w stylu gry (game_nav.py) --- */
 QFrame#gameDock {{
-    background: {theme.panel_background};
+    background: {panel};
     border: none;
-    border-right: 1px solid {theme.border};
+    border-right: 1px solid {border};
 }}
 QFrame#dockSep {{
-    background: {theme.border};
+    background: {border};
     border: none;
     margin: 2px 8px;
 }}
@@ -462,25 +993,27 @@ QPushButton#dockBtn, QPushButton#dockStart {{
     padding: 0;
     border: 1px solid transparent;
     border-radius: 12px;
-    background: {theme.header_background};
-    color: {theme.text};
+    background: {t['header']};
+    color: {text};
 }}
 QPushButton#dockStart {{
-    background: {theme.accent};
-    color: {theme.accent_text};
+    background: {accent};
+    color: {accent_text};
     font-size: 26px;
     font-weight: 700;
 }}
 QPushButton#dockStart:hover {{
-    border: 1px solid {theme.text};
+    background: {accent_hover};
+    border: 1px solid {accent_hover};
 }}
 QPushButton#dockBtn:hover {{
-    border: 1px solid {theme.accent};
+    border: 1px solid {accent};
+    background: {t['hover']};
 }}
 QPushButton#dockBtn QLabel, QPushButton#dockStart QLabel {{
     background: transparent;
     border: none;
-    color: {theme.text};
+    color: {text};
 }}
 QPushButton#dockBtn QLabel#dockBtnIcon, QPushButton#dockStart QLabel#dockBtnIcon {{
     font-size: 22px;
@@ -490,42 +1023,42 @@ QPushButton#dockBtn QLabel#dockBtnText, QPushButton#dockStart QLabel#dockBtnText
     font-weight: 600;
 }}
 QPushButton#dockStart QLabel {{
-    color: {theme.accent_text};
+    color: {accent_text};
 }}
 QPushButton#dockBtn QLabel[on="true"] {{
-    color: {theme.accent_text};
+    color: {accent_text};
 }}
 QPushButton#dockBtn:checked {{
-    background: {theme.accent};
-    border: 1px solid {theme.accent};
+    background: {accent};
+    border: 1px solid {accent};
 }}
 QPushButton#dockBrand {{
     font-size: 18px;
     border: none;
     background: transparent;
-    color: {theme.muted_text};
+    color: {muted};
     padding: 6px;
 }}
 QPushButton#dockBrand:hover {{
-    color: {theme.text};
+    color: {text};
 }}
 QWidget#hubOverlay {{
     background: transparent;
 }}
 QFrame#hubPanel {{
-    background: {theme.panel_background};
-    border: 1px solid {theme.accent};
+    background: {panel};
+    border: 1px solid {border};
     border-radius: 18px;
 }}
 QLabel#hubTitle {{
     font-size: 24px;
     font-weight: 800;
     letter-spacing: 3px;
-    color: {theme.text};
+    color: {text};
     background: transparent;
 }}
 QLabel#hubGroup {{
-    color: {theme.accent};
+    color: {t['accent_strong']};
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 2px;
@@ -534,16 +1067,17 @@ QLabel#hubGroup {{
 }}
 QPushButton#hubTile {{
     text-align: left;
-    border: 1px solid {theme.border};
+    border: 1px solid {t['grid']};
     border-radius: 12px;
-    background: {theme.header_background};
+    background: {t['header']};
 }}
 QPushButton#hubTile:hover, QPushButton#hubTile:focus {{
-    border: 2px solid {theme.accent};
+    border: 2px solid {accent};
+    background: {t['hover']};
 }}
 QPushButton#hubTile:checked {{
-    border: 2px solid {theme.accent};
-    background: {theme.panel_background};
+    border: 2px solid {accent};
+    background: {t['selection']};
 }}
 QLabel#hubTileIcon {{
     font-size: 22px;
@@ -556,35 +1090,35 @@ QLabel#hubTilePin {{
 QLabel#hubTileTitle {{
     font-size: 13px;
     font-weight: 700;
-    color: {theme.text};
+    color: {text};
     background: transparent;
 }}
 QLabel#hubTileInfo {{
     font-size: 11px;
-    color: {theme.muted_text};
+    color: {muted};
     background: transparent;
 }}
 
 /* --- Nawigacja pozioma (top_nav.py) --- */
 QFrame#topNav {{
-    background: {theme.panel_background};
+    background: {panel};
     border: none;
-    border-bottom: 1px solid {theme.border};
+    border-bottom: 1px solid {border};
 }}
 QPushButton#navGroupBtn {{
     padding: 7px 16px;
     border: none;
     border-radius: 15px;
     background: transparent;
-    color: {theme.text};
+    color: {text};
     font-weight: 600;
 }}
 QPushButton#navGroupBtn:hover {{
-    background: {theme.header_background};
+    background: {t['hover']};
 }}
 QPushButton#navGroupBtn:checked {{
-    background: {theme.accent};
-    color: {theme.accent_text};
+    background: {accent};
+    color: {accent_text};
 }}
 QPushButton#navTab {{
     padding: 8px 14px 7px 14px;
@@ -592,39 +1126,38 @@ QPushButton#navTab {{
     border-bottom: 3px solid transparent;
     border-radius: 0;
     background: transparent;
-    color: {theme.muted_text};
+    color: {muted};
 }}
 QPushButton#navTab:hover {{
-    color: {theme.text};
-    background: {theme.header_background};
+    color: {text};
+    background: {t['hover']};
 }}
 QPushButton#navTab:checked {{
-    color: {theme.text};
-    font-weight: 600;
-    border-bottom: 3px solid {theme.accent};
+    color: {text};
+    border-bottom: 3px solid {accent};
 }}
 QLabel#pageTitle {{
     font-size: 22px;
     font-weight: 700;
-    color: {theme.text};
+    color: {text};
 }}
 QPushButton#searchBox {{
     text-align: left;
     min-width: 200px;
     padding: 8px 14px;
     border-radius: 16px;
-    border: 1px solid {theme.border};
-    background: {theme.panel_background};
-    color: {theme.muted_text};
+    border: 1px solid {t['input_border']};
+    background: {t['input']};
+    color: {muted};
 }}
 QPushButton#searchBox:hover {{
-    border-color: {theme.accent};
-    background: {theme.panel_background};
+    border-color: {accent};
+    background: {t['input']};
 }}
 QDialog#palette {{
-    background: {theme.panel_background};
-    border: 1px solid {theme.accent};
-    border-radius: 10px;
+    background: {panel};
+    border: 1px solid {accent};
+    border-radius: 12px;
 }}
 QDialog#palette QLineEdit {{
     padding: 10px 12px;
@@ -640,7 +1173,7 @@ QListWidget#paletteList::item {{
     border-radius: 6px;
 }}
 QListWidget#paletteList::item:selected {{
-    background: {theme.accent};
-    color: {theme.accent_text};
+    background: {accent};
+    color: {accent_text};
 }}
 """

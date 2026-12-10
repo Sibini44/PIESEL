@@ -4,11 +4,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QWidget
 
-_QSS = """
-QPushButton#chip { border:1px solid palette(mid); border-radius:11px; padding:2px 12px; background:transparent; }
-QPushButton#chip:hover { background: palette(midlight); }
-QPushButton#chip:checked { background:#4f46e5; border-color:#4f46e5; color:white; font-weight:600; }
-"""
+# Wyglad chipow (QPushButton#chip) jest w arkuszu motywu (theme.py) - w kolorach motywu,
+# a pogrubienie jest stale, wiec zaznaczony chip nie ucina juz tekstu.
 
 
 class FilterChips(QWidget):
@@ -19,7 +16,6 @@ class FilterChips(QWidget):
 
     def __init__(self, chips: list[tuple[str, str]], parent=None) -> None:
         super().__init__(parent)
-        self.setStyleSheet(_QSS)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)

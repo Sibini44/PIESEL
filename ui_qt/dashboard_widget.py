@@ -11,7 +11,7 @@ from PySide6.QtCharts import (
     QLineSeries,
     QValueAxis,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QMargins, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame,
@@ -65,27 +65,47 @@ def _money(value: float) -> str:
 
 
 class _KpiCard(QFrame):
+    """Kafelek KPI w stylu kpi_card_styles (theme.py). W rzedzie wszystkie kafelki maja te sama
+    wysokosc (pionowa polityka Preferred), nawet gdy tylko niektore maja linie z objasnieniem."""
+
     def __init__(self, title: str, color: str, parent=None) -> None:
         super().__init__(parent)
-        self.set_color(color)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        from ui_qt.theme import BUILT_IN_THEMES
+        self.setObjectName("kpiCard")
+        self._color = color
+        self._theme = BUILT_IN_THEMES[0]
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.setMinimumHeight(84)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(2)
         self._title = QLabel(title)
-        self._title.setStyleSheet("color:rgba(255,255,255,210);font-size:12px;font-weight:600;background:transparent;")
         self._value = QLabel("—")
-        self._value.setStyleSheet("color:#fff;font-size:24px;font-weight:700;background:transparent;")
         self._detail = QLabel("")
-        self._detail.setStyleSheet("color:rgba(255,255,255,200);font-size:11px;background:transparent;")
         self._detail.setWordWrap(True)
         self._detail.hide()
         lay.addWidget(self._title)
         lay.addWidget(self._value)
         lay.addWidget(self._detail)
+        lay.addStretch(1)
+        self._restyle()
+
+    def set_theme(self, theme) -> None:
+        self._theme = theme
+        self._restyle()
 
     def set_color(self, color: str) -> None:
-        self.setStyleSheet(f"QFrame{{background:{color};border-radius:10px;}}")
+        if color != self._color:
+            self._color = color
+            self._restyle()
+
+    def _restyle(self) -> None:
+        from ui_qt.theme import kpi_card_styles
+        css = kpi_card_styles(self._theme, self._color)
+        self.setStyleSheet(css["card"])
+        self._title.setStyleSheet(css["title"])
+        self._value.setStyleSheet(css["value"])
+        self._detail.setStyleSheet(css["detail"])
 
     def set_value(self, text: str) -> None:
         self._value.setText(text)
@@ -231,11 +251,13 @@ class DashboardWidget(QWidget):
     def _apply_layout(self) -> None:
         from . import dashboard_layout
         order, hidden = dashboard_layout.load(list(self._sections))
-        for box in self._sections.values():
-            self._root.removeWidget(box)
+        while self._root.count():                 # sekcje i dolny "rozpychacz" ukladamy od nowa
+            self._root.takeAt(0)
         for key in order:
             self._root.addWidget(self._sections[key])
             self._sections[key].setVisible(key not in hidden)
+        # wolne miejsce (np. po ukryciu wykresow) zostaje na dole, zamiast rozciagac kafelki
+        self._root.addStretch(1)
 
     def _customize(self) -> None:
         from . import dashboard_layout
@@ -249,25 +271,36 @@ class DashboardWidget(QWidget):
     # Fabryki wykresow
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _chart_view(chart: QChart, min_height: int) -> QChartView:
+        """Wykres jako karta: zaokraglone tlo w kolorze panelu, bez cienia i bez jasnej ramki
+        samego widoku (wczesniej w ciemnym motywie wykres mial biala obwodke)."""
+        chart.setAnimationOptions(QChart.SeriesAnimations)
+        chart.setBackgroundRoundness(12)
+        chart.setDropShadowEnabled(False)
+        chart.setMargins(QMargins(6, 6, 6, 6))
+        font = chart.titleFont()
+        font.setBold(True)
+        chart.setTitleFont(font)
+        view = QChartView(chart)
+        view.setRenderHint(QPainter.Antialiasing)
+        view.setFrameShape(QFrame.NoFrame)
+        view.setStyleSheet("QChartView { background: transparent; border: none; }")
+        view.setBackgroundBrush(QBrush(Qt.transparent))
+        view.setMinimumHeight(min_height)
+        return view
+
     def _make_bar_chart(self, title: str, legend: bool = False) -> QChartView:
         chart = QChart()
         chart.setTitle(title)
-        chart.setAnimationOptions(QChart.SeriesAnimations)
         chart.legend().setVisible(legend)
-        view = QChartView(chart)
-        view.setRenderHint(QPainter.Antialiasing)
-        view.setMinimumHeight(240)
-        return view
+        return self._chart_view(chart, 240)
 
     def _make_line_chart(self, title: str) -> QChartView:
         chart = QChart()
         chart.setTitle(title)
-        chart.setAnimationOptions(QChart.SeriesAnimations)
         chart.legend().setVisible(True)
-        view = QChartView(chart)
-        view.setRenderHint(QPainter.Antialiasing)
-        view.setMinimumHeight(220)
-        return view
+        return self._chart_view(chart, 220)
 
     # ------------------------------------------------------------------
     # Motyw
@@ -275,22 +308,30 @@ class DashboardWidget(QWidget):
 
     def apply_theme(self, theme) -> None:
         self._theme = theme
+        for card in (*self._kpi, *self._fin):
+            card.set_theme(theme)
         self.refresh()
 
+    def _color(self, i: int) -> str:
+        """Kolor serii z palety motywu (wykresy z jedna seria) - Pulpit w kolorach wybranego motywu."""
+        palette = self._theme.stat_palette or ["#4f46e5", "#0891b2", "#d97706", "#16a34a", "#db2777", "#7c3aed"]
+        return palette[i % len(palette)]
+
     def _apply_theme_to_chart(self, chart: QChart) -> None:
+        from ui_qt.theme import tokens
         t = self._theme
+        tk = tokens(t)
         chart.setBackgroundBrush(QBrush(QColor(t.panel_background)))
+        chart.setBackgroundPen(QPen(QColor(t.border), 1))
         chart.setTitleBrush(QBrush(QColor(t.text)))
-        chart.setPlotAreaBackgroundBrush(QBrush(QColor(t.panel_background)))
-        chart.setPlotAreaBackgroundVisible(True)
+        chart.setPlotAreaBackgroundVisible(False)
         chart.legend().setLabelColor(QColor(t.text))
-        border_color = QColor(t.border)
-        text_color = QColor(t.text)
+        muted = QColor(t.muted_text)
         for axis in chart.axes():
-            axis.setLabelsBrush(QBrush(text_color))
-            axis.setTitleBrush(QBrush(text_color))
-            axis.setLinePen(QPen(border_color))
-            axis.setGridLinePen(QPen(border_color, 1))
+            axis.setLabelsBrush(QBrush(muted))
+            axis.setTitleBrush(QBrush(muted))
+            axis.setLinePen(QPen(QColor(t.border)))
+            axis.setGridLinePen(QPen(QColor(tk["grid"]), 1))
 
     # ------------------------------------------------------------------
     # Dane
@@ -309,8 +350,8 @@ class DashboardWidget(QWidget):
         )
         pnl_data = [r - p for r, p in zip(rev_data, pur_data)]
 
-        self._fill_bar(self._chart_revenue.chart(), labels, rev_data, "#4f46e5", "Sprzedaż")
-        self._fill_bar(self._chart_purchases.chart(), labels, pur_data, "#db2777", "Zakupy")
+        self._fill_bar(self._chart_revenue.chart(), labels, rev_data, self._color(0), "Sprzedaż")
+        self._fill_bar(self._chart_purchases.chart(), labels, pur_data, self._color(4), "Zakupy")
         self._fill_pnl(self._chart_pnl.chart(), labels, rev_data, pur_data, pnl_data)
 
         self._refresh_finance(months, labels)
@@ -377,13 +418,13 @@ class DashboardWidget(QWidget):
         self._fill_bars(self._chart_cash.chart(), labels,
                         [("Wpłaty od klientów", "#16a34a", incoming), ("Płatności dla dostawców", "#d97706", outgoing)])
         self._fill_bars(self._chart_margin.chart(), labels,
-                        [("Marża", "#7c3aed", service.monthly_margin(sales_costs, months))])
+                        [("Marża", self._color(5), service.monthly_margin(sales_costs, months))])
 
         aging = service.aging(service._receivables.list_invoices(today), today)
-        self._fill_bars(self._chart_aging.chart(), AGING_LABELS, [("Należności", "#2563eb", aging)])
+        self._fill_bars(self._chart_aging.chart(), AGING_LABELS, [("Należności", self._color(1), aging)])
         top = service.top_clients(today.year)
         self._fill_bars(self._chart_clients.chart(), [self._short(n) for n, _v in top] or ["—"],
-                        [("Przychód", "#4f46e5", [v for _n, v in top] or [0.0])])
+                        [("Przychód", self._color(0), [v for _n, v in top] or [0.0])])
 
     @staticmethod
     def _short(name: str, limit: int = 14) -> str:
@@ -393,6 +434,7 @@ class DashboardWidget(QWidget):
         while self._suggestions_layout.count():
             item = self._suggestions_layout.takeAt(0)
             if item.widget():
+                item.widget().hide()          # bez nakladania sie starych i nowych kart przed usunieciem
                 item.widget().deleteLater()
 
         suggestions = SuggestionService().get_suggestions()
@@ -411,30 +453,24 @@ class DashboardWidget(QWidget):
         self._suggestions_layout.addWidget(container)
 
     def _make_suggestion_card(self, s: Suggestion) -> QFrame:
+        # Ten sam styl co kafelki KPI (theme.kpi_card_styles): delikatne tlo w kolorze wagi
+        # podpowiedzi zamiast pelnych, ciemnoczerwonych/granatowych blokow.
+        from ui_qt.theme import kpi_card_styles
         t = self._theme
-        is_dark = QColor(t.panel_background).lightness() < 128
-        colors = {
-            "error":   ("#7f1d1d", "#fca5a5") if is_dark else ("#fef2f2", "#dc2626"),
-            "warning": ("#78350f", "#fcd34d") if is_dark else ("#fffbeb", "#d97706"),
-            "info":    ("#1e3a5f", "#93c5fd") if is_dark else ("#eff6ff", "#2563eb"),
-            "success": ("#14532d", "#86efac") if is_dark else ("#f0fdf4", "#16a34a"),
-        }
-        bg, accent = colors.get(s.severity, (t.panel_background, t.accent))
-        text_col = "#f9fafb" if is_dark else "#1f2937"
+        severity_color = {"error": "#dc2626", "warning": "#d97706", "info": "#2563eb",
+                          "success": "#16a34a"}.get(s.severity, t.accent)
+        css = kpi_card_styles(t, severity_color, "suggestionCard")  # selektor po nazwie - nie dziedziczy sie na QLabel-e
         card = QFrame()
-        card.setObjectName("suggestionCard")  # selektor po nazwie - inaczej ramka dziedziczy sie na QLabel-e
-        card.setStyleSheet(
-            f"QFrame#suggestionCard{{background:{bg};border-left:4px solid {accent};"
-            f"border-radius:6px;}}"
-        )
+        card.setObjectName("suggestionCard")
+        card.setStyleSheet(css["card"].replace("border-radius: 12px", "border-radius: 10px"))
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setContentsMargins(12, 8, 12, 8)
         lay.setSpacing(2)
         title = QLabel(f"{s.icon}  {s.title}")
-        title.setStyleSheet(f"color:{accent};font-weight:700;font-size:12px;background:transparent;")
+        title.setStyleSheet(css["title"].replace("font-weight: 600", "font-weight: 700"))
         title.setWordWrap(True)
         body = QLabel(s.body)
-        body.setStyleSheet(f"color:{text_col};font-size:11px;background:transparent;")
+        body.setStyleSheet(f"color:{t.text};font-size:11px;background:transparent;border:none;")
         body.setWordWrap(True)
         lay.addWidget(title)
         lay.addWidget(body)
